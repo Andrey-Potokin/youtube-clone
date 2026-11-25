@@ -26,9 +26,33 @@
 Java 21 + Spring Boot 3, PostgreSQL 16, MinIO (S3-совместимое хранилище),
 docker-compose. Стек заменён с Python + FastAPI на Java по согласованию.
 
-## Запуск
-(инструкция будет обновляться по мере разработки)
+## Документация
 
-## Команда запуска
-(появится после первого рабочего docker-compose — цель: одна команда
-на чистой Ubuntu)
+| Документ | Содержание |
+|----------|------------|
+| [docs/architecture.md](docs/architecture.md) | Варианты архитектуры, выбранное решение, подсистемы |
+| [docs/db_schema.md](docs/db_schema.md) | Схема БД, индексы, DDL-черновик Flyway |
+| [docs/deployment.md](docs/deployment.md) | Docker Compose, `deploy.sh`, переменные окружения |
+
+Правила для агентов и разработчиков: [AGENTS.md](AGENTS.md).
+
+## Запуск
+
+Локальная разработка (после появления `backend/` и `infra/`):
+
+1. Скопировать переменные: `cp .env.example .env` и задать секреты.
+2. Поднять стек: `./infra/deploy.sh` или `docker compose -f infra/docker-compose.yml up --build`.
+3. Открыть `http://localhost/` (фронт) и `http://localhost/swagger-ui.html` (API).
+
+Детали, healthchecks и seed: [docs/deployment.md](docs/deployment.md).
+
+## Команда запуска (Ubuntu)
+
+Целевая одна команда на чистой машине (после реализации `infra/deploy.sh`):
+
+```bash
+git clone <repository-url> youtube-clone && cd youtube-clone && ./infra/deploy.sh
+```
+
+Переменные окружения — шаблон [.env.example](.env.example). Скрипт `deploy.sh`
+создаст `.env` и сгенерирует пароли при первом запуске.
