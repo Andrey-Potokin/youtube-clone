@@ -1,0 +1,34 @@
+.env
+
+# Сборка Maven
+target/
+*.class
+*.jar
+!.mvn/wrapper/maven-wrapper.jar
+.mvn/timing.properties
+
+# Логи
+*.log
+logs/
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.classpath
+.project
+
+# Фронтенд
+node_modules/
+frontend/dist/
+
+# Локальные данные и загрузки
+uploads/
+data/
+*.db
+
+.DS_Store
+Thumbs.db
