@@ -1,0 +1,21 @@
+package com.youtubeclone.config;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+@ConfigurationProperties(prefix = "app")
+public record AppProperties(
+        String publicUrl,
+        Jwt jwt,
+        Minio minio,
+        Worker worker
+) {
+
+    public record Jwt(String secret, long accessTtlMinutes, long refreshTtlDays) {
+    }
+
+    public record Minio(String endpoint, String accessKey, String secretKey, String bucket) {
+    }
+
+    public record Worker(long pollIntervalMs) {
+    }
+}

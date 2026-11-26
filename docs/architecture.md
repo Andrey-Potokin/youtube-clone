@@ -145,7 +145,9 @@ flowchart TB
 ```
 
 - **PostgreSQL:** именованный volume, `restart: unless-stopped`, healthcheck `pg_isready`.
-- **MinIO:** именованный volume, healthcheck `mc ready` или HTTP `/minio/health/live`.
+- **MinIO:** именованный volume; healthcheck TCP `:9000` (`sh` + `/dev/tcp`, без `curl`/`mc`).
+  Образ по умолчанию — форк `pgsty/minio` (см. [deployment.md](deployment.md));
+  бакет `MINIO_BUCKET` создаётся API при старте (`BucketInitializer`).
 - **API / Worker:** healthcheck `/actuator/health` (API); worker — проверка лога или sidecar-actuator.
 - **nginx:** зависит от здорового API; отдача статики не требует БД.
 

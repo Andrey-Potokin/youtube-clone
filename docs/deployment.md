@@ -2,7 +2,7 @@
 
 Развёртывание на **чистой Ubuntu** одной командой через `infra/deploy.sh` и
 `docker compose`. Порты и имена сервисов согласуются с этим документом и
-скриптом `deploy.sh` (будет реализован в `infra/`).
+скриптом `deploy.sh` в [infra/](../infra/).
 
 См. также: [архитектура](architecture.md), [схема БД](db_schema.md).
 
@@ -47,7 +47,7 @@ flowchart TB
 | Сервис | Образ / сборка | Порт (хост) | Назначение |
 |--------|----------------|-------------|------------|
 | `postgres` | `postgres:16-alpine` | не публикуется | Метаданные |
-| `minio` | `minio/minio` | не публикуется (9000 внутри) | Видео и превью |
+| `minio` | `pgsty/minio` (тег в `MINIO_IMAGE`) | не публикуется (9000 внутри) | Видео и превью |
 | `api` | `build: backend/` | не публикуется (8080) | REST API |
 | `worker` | тот же образ, `command` + profile | — | FFmpeg, `media_jobs` |
 | `nginx` | `nginx:alpine` + конфиг | **80:80** | Статика, прокси `/api`, опционально `/media` |
@@ -67,10 +67,11 @@ flowchart TB
 | `JWT_SECRET` | Подпись access JWT (≥ 32 байт) | *генерируется deploy.sh* |
 | `JWT_ACCESS_TTL_MINUTES` | Время жизни access | `15` |
 | `JWT_REFRESH_TTL_DAYS` | Время жизни refresh | `7` |
+| `MINIO_IMAGE` | Образ S3-хранилища | `pgsty/minio:RELEASE.2026-08-04T00-00-00Z` |
 | `MINIO_ROOT_USER` | Root MinIO | *генерируется* |
 | `MINIO_ROOT_PASSWORD` | Root MinIO | *генерируется* |
 | `MINIO_BUCKET` | Имя бакета | `youtube-media` |
-| `MINIO_ENDPOINT` | Внутри compose | `http://minio:9000` |
+| `MINIO_ENDPOINT` | URL MinIO для API/worker (compose + Spring) | `http://minio:9000` |
 | `SPRING_DATASOURCE_URL` | JDBC для API/worker | `jdbc:postgresql://postgres:5432/${POSTGRES_DB}` |
 | `APP_PUBLIC_URL` | Базовый URL для CORS и presigned | `http://localhost` |
 | `SEED_DEMO_DATA` | Запуск seed после старта | `true` |
@@ -81,9 +82,7 @@ flowchart TB
 2. Подставляет случайные значения для `POSTGRES_PASSWORD`, `JWT_SECRET`,
    `MINIO_ROOT_PASSWORD` (например `openssl rand -hex 32`).
 
-## Команда запуска (целевая)
-
-После реализации `infra/`:
+## Команда запуска
 
 ```bash
 git clone <repository-url> youtube-clone
@@ -114,20 +113,18 @@ Swagger (если включён в prod): `http://<ip-хоста>/swagger-ui.ht
    ```
 4. **Health wait:** цикл до 120 с — HTTP `GET http://127.0.0.1/actuator/health`
    через nginx или прямой к `api:8080` из служебного `docker compose exec`.
-5. **MinIO init:** one-shot контейнер или init-скрипт:
-   - создать bucket `MINIO_BUCKET`;
-   - политика доступа — private, выдача через presigned URL.
+5. **MinIO bucket:** при старте API создаётся бакет `MINIO_BUCKET` (S3 API), если его ещё нет.
 6. **Seed (опционально):** если `SEED_DEMO_DATA=true`:
    - профиль Spring `seed` или `docker compose run --rm api java -jar ... --spring.profiles.active=seed`;
    - учётные записи demo/mod/admin (пароли вывести один раз в лог deploy или задать в `.env`).
 7. **Итог:** вывести URL, напоминание сменить пароли demo в проде.
 
-## docker-compose (черновик структуры)
+## docker-compose
 
-Файл `infra/docker-compose.yml` (реализация — отдельная задача):
+Актуальный файл: [infra/docker-compose.yml](../infra/docker-compose.yml).
+Healthcheck MinIO — проверка TCP `:9000` без `curl`/`mc`. Фрагмент:
 
 ```yaml
-# Фрагмент — иллюстрация связей и healthchecks
 services:
   postgres:
     image: postgres:16-alpine
@@ -145,7 +142,7 @@ services:
     restart: unless-stopped
 
   minio:
-    image: minio/minio:latest
+    image: ${MINIO_IMAGE:-pgsty/minio:RELEASE.2026-08-04T00-00-00Z}
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
@@ -153,10 +150,11 @@ services:
     volumes:
       - minio_data:/data
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD-SHELL", "sh -c '</dev/tcp/127.0.0.1/9000' || exit 1"]
       interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 12
+      start_period: 10s
     restart: unless-stopped
 
   api:
@@ -168,11 +166,11 @@ services:
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
       JWT_SECRET: ${JWT_SECRET}
-      MINIO_ENDPOINT: ${MINIO_ENDPOINT}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
       MINIO_BUCKET: ${MINIO_BUCKET}
-      APP_PUBLIC_URL: ${APP_PUBLIC_URL}
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost}
     depends_on:
       postgres:
         condition: service_healthy
@@ -189,8 +187,13 @@ services:
     build:
       context: ../backend
     command: ["java", "-jar", "app.jar", "--spring.profiles.active=worker,prod"]
-  # ... те же env, depends_on, без публичного порта
-  # образ должен содержать ffmpeg в PATH
+    environment:
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
+      # ... те же MINIO_*, JDBC, JWT, что у api
+    depends_on:
+      api:
+        condition: service_healthy
+  # образ backend содержит ffmpeg в PATH
 
   nginx:
     image: nginx:alpine
@@ -248,14 +251,14 @@ docker run --rm -v youtube-clone_minio_data:/data -v $(pwd):/backup alpine \
 Перед сборкой образов (локально или в CI):
 
 ```bash
-cd backend && mvn -q verify
+cd backend && ./mvnw -q verify
 ```
 
 Рекомендуется шаг в `deploy.sh` с флагом `SKIP_TESTS=true` для быстрого деплоя
 на слабом хосте; по умолчанию на CI — тесты обязательны.
 
-Интеграционные тесты используют Testcontainers (PostgreSQL, MinIO) — на Ubuntu
-агенте нужен Docker socket.
+Интеграционные тесты используют Testcontainers (PostgreSQL) — нужен доступ к
+Docker socket (`/var/run/docker.sock`; на macOS — см. `PostgresTestContainer`).
 
 ## Seed и критерий приёмки
 
@@ -275,7 +278,9 @@ seed создаёт:
 | Симптом | Действие |
 |---------|----------|
 | API unhealthy | `docker compose logs api`, проверить JDBC и Flyway |
-| MinIO unhealthy | проверить `MINIO_ROOT_*`, место на диске |
+| Не качается MinIO-образ | Официальный `minio/minio` на Hub недоступен; по умолчанию `pgsty/minio` (см. `.env.example`). Не используйте `elestio/minio` (CVE-2025-62506) |
+| MinIO unhealthy, api не стартует | Healthcheck — TCP :9000, не HTTP/curl. Проверить `docker compose logs minio`, `MINIO_ROOT_*`, место на диске |
+| API не видит MinIO | `MINIO_ENDPOINT` в `.env` (по умолчанию `http://minio:9000`); бакет создаётся при старте API (`BucketInitializer`) |
 | Видео не играет | проверить presigned URL, CORS, Range в nginx |
 | Превью не появляется | `docker compose logs worker`, таблица `media_jobs` |
 | 502 от nginx | API ещё не поднялся; подождать healthcheck |

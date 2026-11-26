@@ -1,0 +1,10 @@
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/youtube}
+    username: ${SPRING_DATASOURCE_USERNAME:youtube}
+    password: ${SPRING_DATASOURCE_PASSWORD:change-me}
+
+logging:
+  level:
+    root: INFO
+    com.youtubeclone: INFO

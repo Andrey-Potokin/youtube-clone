@@ -38,21 +38,28 @@ docker-compose. Стек заменён с Python + FastAPI на Java по со�
 
 ## Запуск
 
-Локальная разработка (после появления `backend/` и `infra/`):
+Локальная разработка:
 
 1. Скопировать переменные: `cp .env.example .env` и задать секреты.
-2. Поднять стек: `./infra/deploy.sh` или `docker compose -f infra/docker-compose.yml up --build`.
+2. Поднять стек: `./infra/deploy.sh` или `docker compose -f infra/docker-compose.yml --env-file .env up --build`.
 3. Открыть `http://localhost/` (фронт) и `http://localhost/swagger-ui.html` (API).
 
 Детали, healthchecks и seed: [docs/deployment.md](docs/deployment.md).
 
 ## Команда запуска (Ubuntu)
 
-Целевая одна команда на чистой машине (после реализации `infra/deploy.sh`):
+Одна команда на чистой Ubuntu (нужны Docker и Compose v2):
 
 ```bash
 git clone <repository-url> youtube-clone && cd youtube-clone && ./infra/deploy.sh
 ```
 
 Переменные окружения — шаблон [.env.example](.env.example). Скрипт `deploy.sh`
-создаст `.env` и сгенерирует пароли при первом запуске.
+создаст `.env`, сгенерирует секреты, соберёт контейнеры и (опционально) создаст
+демо-пользователей `demo@example.com`, `mod@example.com`, `admin@example.com`.
+
+Локальная сборка backend без установленного Java:
+
+```bash
+docker build -t youtube-clone-api ./backend
+```
