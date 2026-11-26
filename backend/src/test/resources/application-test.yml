@@ -12,6 +12,7 @@ app:
     refresh-ttl-days: 7
   minio:
     endpoint: http://localhost:9000
+    public-endpoint:
     access-key: test
     secret-key: test
     bucket: test-bucket

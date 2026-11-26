@@ -6,7 +6,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.CORSConfiguration;
+import software.amazon.awssdk.services.s3.model.CORSRule;
 import software.amazon.awssdk.services.s3.model.CreateBucketRequest;
+import software.amazon.awssdk.services.s3.model.PutBucketCorsRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadBucketRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
@@ -47,10 +50,12 @@ public class ObjectStorageService {
     public void ensureBucketExists() {
         try {
             s3Client.headBucket(HeadBucketRequest.builder().bucket(bucket).build());
+            tryConfigureCors();
             log.info("MinIO bucket '{}' exists", bucket);
         } catch (S3Exception e) {
             if (e.statusCode() == 404 || "NoSuchBucket".equals(e.awsErrorDetails().errorCode())) {
                 s3Client.createBucket(CreateBucketRequest.builder().bucket(bucket).build());
+                configureCors();
                 log.info("Created MinIO bucket '{}'", bucket);
                 return;
             }
@@ -115,5 +120,27 @@ public class ObjectStorageService {
 
     public String bucketName() {
         return bucket;
+    }
+
+    private void tryConfigureCors() {
+        try {
+            configureCors();
+        } catch (Exception e) {
+            log.debug("MinIO CORS update: {}", e.getMessage());
+        }
+    }
+
+    private void configureCors() {
+        CORSRule rule = CORSRule.builder()
+                .allowedMethods("GET", "PUT", "HEAD")
+                .allowedOrigins("*")
+                .allowedHeaders("*")
+                .exposeHeaders("ETag", "Content-Length", "Accept-Ranges", "Content-Range")
+                .maxAgeSeconds(3600)
+                .build();
+        s3Client.putBucketCors(PutBucketCorsRequest.builder()
+                .bucket(bucket)
+                .corsConfiguration(CORSConfiguration.builder().corsRules(rule).build())
+                .build());
     }
 }

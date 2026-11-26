@@ -72,6 +72,8 @@ flowchart TB
 | `MINIO_ROOT_PASSWORD` | Root MinIO | *генерируется* |
 | `MINIO_BUCKET` | Имя бакета | `youtube-media` |
 | `MINIO_ENDPOINT` | URL MinIO для API/worker (compose + Spring) | `http://minio:9000` |
+| `MINIO_PUBLIC_ENDPOINT` | URL MinIO с хоста (presigned в браузере) | `http://localhost:9000` |
+| `MINIO_HTTP_PORT` | Проброс S3 API на хост | `9000` |
 | `SPRING_DATASOURCE_URL` | JDBC для API/worker | `jdbc:postgresql://postgres:5432/${POSTGRES_DB}` |
 | `APP_PUBLIC_URL` | Базовый URL для CORS и presigned | `http://localhost` |
 | `SEED_DEMO_DATA` | Запуск seed после старта | `true` |

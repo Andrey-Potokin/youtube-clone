@@ -31,8 +31,9 @@ public class ApplicationConfig {
     @Bean
     S3Presigner s3Presigner(AppProperties properties) {
         AppProperties.Minio minio = properties.minio();
+        String presignEndpoint = resolvePublicEndpoint(minio);
         return S3Presigner.builder()
-                .endpointOverride(URI.create(minio.endpoint()))
+                .endpointOverride(URI.create(presignEndpoint))
                 .region(Region.US_EAST_1)
                 .credentialsProvider(StaticCredentialsProvider.create(
                         AwsBasicCredentials.create(minio.accessKey(), minio.secretKey())))
@@ -49,5 +50,13 @@ public class ApplicationConfig {
                         AwsBasicCredentials.create(minio.accessKey(), minio.secretKey())))
                 .serviceConfiguration(S3Configuration.builder().pathStyleAccessEnabled(true).build())
                 .build();
+    }
+
+    private static String resolvePublicEndpoint(AppProperties.Minio minio) {
+        String pub = minio.publicEndpoint();
+        if (pub != null && !pub.isBlank()) {
+            return pub;
+        }
+        return minio.endpoint();
     }
 }

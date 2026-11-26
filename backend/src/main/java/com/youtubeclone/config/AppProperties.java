@@ -15,6 +15,7 @@ public record AppProperties(
 
     public record Minio(
             String endpoint,
+            String publicEndpoint,
             String accessKey,
             String secretKey,
             String bucket,

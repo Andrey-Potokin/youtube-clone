@@ -56,6 +56,9 @@ docker-compose. Стек заменён с Python + FastAPI на Java по со�
 
 Поток: инициация → загрузка MP4 в MinIO → `upload/complete` → worker (FFmpeg превью) → `status=READY`.
 
+Фронт (`frontend/`): главная с лентой, просмотр с плеером, загрузка MP4 с прогресс-баром, вход/регистрация.
+Для presigned URL из браузера задайте `MINIO_PUBLIC_ENDPOINT` (по умолчанию `http://localhost:9000`) и порт `MINIO_HTTP_PORT`.
+
 Детали, healthchecks и seed: [docs/deployment.md](docs/deployment.md).
 
 ## Команда запуска (Ubuntu)

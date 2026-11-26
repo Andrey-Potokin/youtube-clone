@@ -8,19 +8,46 @@
 </head>
 <body>
   <header class="header">
-    <div class="logo">YouTube Clone</div>
+    <a class="logo" href="#/">YouTube Clone</a>
+    <form class="search-form" role="search" aria-label="Поиск" onsubmit="return false">
+      <input type="search" placeholder="Поиск (скоро)" disabled aria-disabled="true">
+    </form>
     <nav class="nav">
-      <a href="/swagger-ui.html" target="_blank" rel="noopener">API</a>
+      <a href="#/upload" class="nav-link" id="nav-upload">Загрузить</a>
+      <a href="/swagger-ui.html" target="_blank" rel="noopener" class="nav-link muted">API</a>
+      <button type="button" id="auth-btn" class="btn-secondary">Войти</button>
     </nav>
   </header>
-  <main class="main">
-    <section class="hero">
-      <h1>Клон YouTube</h1>
-      <p>Сервис развёрнут. Следующий шаг — лента, загрузка и плеер.</p>
-      <button type="button" id="status-btn">Проверить API</button>
-      <pre id="status-out" class="status-out"></pre>
-    </section>
-  </main>
+
+  <main id="app" class="main" aria-live="polite"></main>
+
+  <dialog id="auth-dialog" class="auth-dialog">
+    <form method="dialog" id="auth-form" class="auth-form">
+      <h2 id="auth-title">Вход</h2>
+      <p class="auth-tabs">
+        <button type="button" class="tab active" data-mode="login">Вход</button>
+        <button type="button" class="tab" data-mode="register">Регистрация</button>
+      </p>
+      <label class="field">
+        <span>Email</span>
+        <input type="email" id="auth-email" required autocomplete="email">
+      </label>
+      <label class="field field-register" hidden>
+        <span>Имя</span>
+        <input type="text" id="auth-display" maxlength="100" autocomplete="name">
+      </label>
+      <label class="field">
+        <span>Пароль</span>
+        <input type="password" id="auth-password" required minlength="8" autocomplete="current-password">
+      </label>
+      <p id="auth-error" class="form-error" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn-text" id="auth-cancel">Отмена</button>
+        <button type="submit" class="btn-primary" id="auth-submit">Войти</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="app.js"></script>
 </body>
 </html>
