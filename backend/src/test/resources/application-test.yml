@@ -15,3 +15,7 @@ app:
     access-key: test
     secret-key: test
     bucket: test-bucket
+    presign-upload-minutes: 60
+    presign-playback-minutes: 15
+  worker:
+    poll-interval-ms: 3000

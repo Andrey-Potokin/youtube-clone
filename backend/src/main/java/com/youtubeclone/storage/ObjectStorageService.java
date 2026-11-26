@@ -4,10 +4,22 @@ import com.youtubeclone.config.AppProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.CreateBucketRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadBucketRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
+import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
+
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.UUID;
 
 @Service
 public class ObjectStorageService {
@@ -15,11 +27,21 @@ public class ObjectStorageService {
     private static final Logger log = LoggerFactory.getLogger(ObjectStorageService.class);
 
     private final S3Client s3Client;
+    private final S3Presigner s3Presigner;
     private final String bucket;
+    private final Duration uploadPresignTtl;
+    private final Duration playbackPresignTtl;
 
-    public ObjectStorageService(S3Client s3Client, AppProperties properties) {
+    public ObjectStorageService(
+            S3Client s3Client,
+            S3Presigner s3Presigner,
+            AppProperties properties
+    ) {
         this.s3Client = s3Client;
+        this.s3Presigner = s3Presigner;
         this.bucket = properties.minio().bucket();
+        this.uploadPresignTtl = Duration.ofMinutes(properties.minio().presignUploadMinutes());
+        this.playbackPresignTtl = Duration.ofMinutes(properties.minio().presignPlaybackMinutes());
     }
 
     public void ensureBucketExists() {
@@ -34,6 +56,61 @@ public class ObjectStorageService {
             }
             log.warn("MinIO bucket '{}' check failed: {}", bucket, e.getMessage());
         }
+    }
+
+    public String presignedPutUrl(String objectKey, String contentType) {
+        PutObjectRequest putRequest = PutObjectRequest.builder()
+                .bucket(bucket)
+                .key(objectKey)
+                .contentType(contentType)
+                .build();
+        PutObjectPresignRequest presignRequest = PutObjectPresignRequest.builder()
+                .putObjectRequest(putRequest)
+                .signatureDuration(uploadPresignTtl)
+                .build();
+        return s3Presigner.presignPutObject(presignRequest).url().toString();
+    }
+
+    public String presignedGetUrl(String objectKey) {
+        GetObjectRequest getRequest = GetObjectRequest.builder()
+                .bucket(bucket)
+                .key(objectKey)
+                .build();
+        GetObjectPresignRequest presignRequest = GetObjectPresignRequest.builder()
+                .getObjectRequest(getRequest)
+                .signatureDuration(playbackPresignTtl)
+                .build();
+        return s3Presigner.presignGetObject(presignRequest).url().toString();
+    }
+
+    public HeadObjectResponse headObject(String objectKey) {
+        return s3Client.headObject(HeadObjectRequest.builder().bucket(bucket).key(objectKey).build());
+    }
+
+    public void downloadToFile(String objectKey, Path targetFile) {
+        s3Client.getObject(
+                GetObjectRequest.builder().bucket(bucket).key(objectKey).build(),
+                targetFile
+        );
+    }
+
+    public void uploadFile(String objectKey, Path sourceFile, String contentType) {
+        s3Client.putObject(
+                PutObjectRequest.builder()
+                        .bucket(bucket)
+                        .key(objectKey)
+                        .contentType(contentType)
+                        .build(),
+                RequestBody.fromFile(sourceFile)
+        );
+    }
+
+    public static String videoObjectKey(UUID videoId) {
+        return "videos/" + videoId + "/source.mp4";
+    }
+
+    public static String thumbnailObjectKey(UUID videoId) {
+        return "thumbnails/" + videoId + ".jpg";
     }
 
     public String bucketName() {

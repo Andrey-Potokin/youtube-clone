@@ -1,0 +1,34 @@
+package com.youtubeclone.repository;
+
+import com.youtubeclone.domain.video.VideoEntity;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.util.Optional;
+import java.util.UUID;
+
+public interface VideoRepository extends JpaRepository<VideoEntity, UUID> {
+
+    @Query("""
+            SELECT v FROM VideoEntity v
+            WHERE v.status = 'READY'
+              AND v.visibility = 'PUBLIC'
+              AND v.deletedAt IS NULL
+            ORDER BY v.publishedAt DESC
+            """)
+    Page<VideoEntity> findPublicFeed(Pageable pageable);
+
+    @Query("""
+            SELECT v FROM VideoEntity v
+            WHERE v.id = :id AND v.deletedAt IS NULL
+            """)
+    Optional<VideoEntity> findActiveById(@Param("id") UUID id);
+
+    @Modifying
+    @Query("UPDATE VideoEntity v SET v.viewCount = v.viewCount + 1 WHERE v.id = :id")
+    int incrementViewCount(@Param("id") UUID id);
+}

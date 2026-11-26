@@ -37,6 +37,8 @@ app:
     access-key: ${MINIO_ACCESS_KEY:minioadmin}
     secret-key: ${MINIO_SECRET_KEY:minioadmin}
     bucket: ${MINIO_BUCKET:youtube-media}
+    presign-upload-minutes: ${MINIO_PRESIGN_UPLOAD_MINUTES:60}
+    presign-playback-minutes: ${MINIO_PRESIGN_PLAYBACK_MINUTES:15}
   worker:
     poll-interval-ms: ${WORKER_POLL_INTERVAL_MS:3000}
 

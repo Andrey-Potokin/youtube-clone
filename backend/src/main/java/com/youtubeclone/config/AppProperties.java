@@ -13,7 +13,14 @@ public record AppProperties(
     public record Jwt(String secret, long accessTtlMinutes, long refreshTtlDays) {
     }
 
-    public record Minio(String endpoint, String accessKey, String secretKey, String bucket) {
+    public record Minio(
+            String endpoint,
+            String accessKey,
+            String secretKey,
+            String bucket,
+            int presignUploadMinutes,
+            int presignPlaybackMinutes
+    ) {
     }
 
     public record Worker(long pollIntervalMs) {

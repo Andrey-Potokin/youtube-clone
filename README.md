@@ -44,6 +44,18 @@ docker-compose. Стек заменён с Python + FastAPI на Java по со�
 2. Поднять стек: `./infra/deploy.sh` или `docker compose -f infra/docker-compose.yml --env-file .env up --build`.
 3. Открыть `http://localhost/` (фронт) и `http://localhost/swagger-ui.html` (API).
 
+### Videos API (кратко)
+
+| Метод | Путь | Доступ |
+|-------|------|--------|
+| `POST` | `/api/v1/videos/uploads` | JWT — presigned PUT в MinIO |
+| `POST` | `/api/v1/videos/{id}/upload/complete` | JWT — владелец канала |
+| `GET` | `/api/v1/videos` | публичная лента (`READY` + `PUBLIC`) |
+| `GET` | `/api/v1/videos/{id}` | по visibility / владельцу |
+| `GET` | `/api/v1/videos/{id}/playback` | presigned GET, инкремент просмотров |
+
+Поток: инициация → загрузка MP4 в MinIO → `upload/complete` → worker (FFmpeg превью) → `status=READY`.
+
 Детали, healthchecks и seed: [docs/deployment.md](docs/deployment.md).
 
 ## Команда запуска (Ubuntu)
