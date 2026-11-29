@@ -82,15 +82,15 @@ public interface VideoRepository extends JpaRepository<VideoEntity, UUID> {
             """)
     Optional<VideoEntity> findActiveById(@Param("id") UUID id);
 
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE VideoEntity v SET v.viewCount = v.viewCount + 1 WHERE v.id = :id")
     int incrementViewCount(@Param("id") UUID id);
 
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE VideoEntity v SET v.likeCount = v.likeCount + 1 WHERE v.id = :id")
     int incrementLikeCount(@Param("id") UUID id);
 
-    @Modifying
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
             UPDATE VideoEntity v
             SET v.likeCount = CASE WHEN v.likeCount > 0 THEN v.likeCount - 1 ELSE 0 END

@@ -2,7 +2,7 @@ package com.youtubeclone.web;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.youtubeclone.support.PostgresTestContainer;
+import com.youtubeclone.support.PostgresIntegrationTest;
 import com.youtubeclone.storage.ObjectStorageService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -30,7 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-class VideoControllerIntegrationTest extends PostgresTestContainer {
+class VideoControllerIntegrationTest extends PostgresIntegrationTest {
 
     @Autowired
     private MockMvc mockMvc;

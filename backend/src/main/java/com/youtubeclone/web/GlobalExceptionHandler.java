@@ -4,6 +4,7 @@ import com.youtubeclone.service.ServiceException;
 import com.youtubeclone.web.dto.ApiErrorResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -19,6 +20,12 @@ public class GlobalExceptionHandler {
     ResponseEntity<ApiErrorResponse> handleService(ServiceException ex) {
         return ResponseEntity.status(ex.getStatus())
                 .body(error(ex.getStatus().value(), ex.getMessage(), List.of()));
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    ResponseEntity<ApiErrorResponse> handleAccessDenied(AccessDeniedException ex) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(error(403, "Недостаточно прав", List.of()));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

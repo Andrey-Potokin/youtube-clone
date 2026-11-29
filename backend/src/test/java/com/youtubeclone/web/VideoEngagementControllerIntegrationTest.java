@@ -6,7 +6,7 @@ import com.youtubeclone.domain.channel.ChannelEntity;
 import com.youtubeclone.domain.video.VideoEntity;
 import com.youtubeclone.repository.ChannelRepository;
 import com.youtubeclone.repository.VideoRepository;
-import com.youtubeclone.support.PostgresTestContainer;
+import com.youtubeclone.support.PostgresIntegrationTest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,7 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-class VideoEngagementControllerIntegrationTest extends PostgresTestContainer {
+class VideoEngagementControllerIntegrationTest extends PostgresIntegrationTest {
 
     @Autowired
     private MockMvc mockMvc;

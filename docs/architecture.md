@@ -18,7 +18,7 @@
 | Роли USER / MODERATOR / ADMIN | Spring Security + `user_roles` |
 | Приватные видео | `visibility` + таблица `video_acl` |
 | Видеопайплайн MVP | Исходный MP4 без транскода; FFmpeg только для превью; раздача с HTTP Range |
-| Автотесты | JUnit 5, MockMvc, Testcontainers (PostgreSQL, MinIO) |
+| Автотесты | JUnit 5, MockMvc, Zonky embedded PostgreSQL; MinIO — моки в тестах |
 | Стек | Без Redis, Kafka и иных внешних брокеров — очередь заданий в PostgreSQL |
 
 ## Варианты архитектуры

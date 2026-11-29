@@ -259,8 +259,8 @@ cd backend && ./mvnw -q verify
 Рекомендуется шаг в `deploy.sh` с флагом `SKIP_TESTS=true` для быстрого деплоя
 на слабом хосте; по умолчанию на CI — тесты обязательны.
 
-Интеграционные тесты используют Testcontainers (PostgreSQL) — нужен доступ к
-Docker socket (`/var/run/docker.sock`; на macOS — см. `PostgresTestContainer`).
+Интеграционные тесты используют **встроенный PostgreSQL (Zonky)** — Docker для `./mvnw verify`
+не требуется (см. `PostgresIntegrationTest`).
 
 ## Seed и критерий приёмки
 
