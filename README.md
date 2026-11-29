@@ -60,8 +60,13 @@ docker-compose. Стек заменён с Python + FastAPI на Java по со�
 | `GET` | `/api/v1/channels/{slug}` | канал, подписчики, подписка (если JWT) |
 | `GET/PUT` | `/api/v1/channels/{slug}/subscription` | состояние / подписка (JWT для PUT) |
 | `GET` | `/api/v1/channels/{slug}/videos` | видео канала |
+| `POST` | `/api/v1/videos/{id}/reports` | жалоба на видео (JWT) |
+| `GET` | `/api/v1/moderation/reports` | очередь жалоб (MODERATOR, ADMIN) |
+| `PATCH` | `/api/v1/moderation/reports/{id}` | скрыть видео или отклонить жалобу |
+| `PATCH` | `/api/v1/moderation/comments/{id}` | скрыть комментарий |
 
 Поток: инициация → загрузка MP4 в MinIO → `upload/complete` → worker (FFmpeg превью) → `status=READY` → лайк и комментарий на странице просмотра.
+Фронт: «Пожаловаться» на просмотре; пункт «Модерация» в шапке для `mod@` / `admin@`.
 
 Фронт (`frontend/`): главная с лентой, просмотр с плеером, загрузка MP4 с прогресс-баром, вход/регистрация.
 Для presigned URL из браузера задайте `MINIO_PUBLIC_ENDPOINT` (по умолчанию `http://localhost:9000`) и порт `MINIO_HTTP_PORT`.

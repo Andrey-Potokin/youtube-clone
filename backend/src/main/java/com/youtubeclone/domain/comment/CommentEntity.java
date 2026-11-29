@@ -93,6 +93,10 @@ public class CommentEntity {
         return hidden;
     }
 
+    public void setHidden(boolean hidden) {
+        this.hidden = hidden;
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }

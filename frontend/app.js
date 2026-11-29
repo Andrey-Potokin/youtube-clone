@@ -14,6 +14,7 @@ const authTitle = document.getElementById('auth-title');
 const authSubmit = document.getElementById('auth-submit');
 const authCancel = document.getElementById('auth-cancel');
 const registerField = document.querySelector('.field-register');
+const navModeration = document.getElementById('nav-moderation');
 
 let authMode = 'login';
 let watchPollTimer = null;
@@ -42,9 +43,16 @@ function setSession(auth) {
       userId: auth.userId,
       email: auth.email,
       displayName: auth.displayName,
+      roles: auth.roles || [],
     })
   );
   updateAuthButton();
+}
+
+function canModerate() {
+  const user = getUser();
+  const roles = user?.roles || [];
+  return roles.includes('MODERATOR') || roles.includes('ADMIN');
 }
 
 function clearSession() {
@@ -55,6 +63,9 @@ function clearSession() {
 
 function updateAuthButton() {
   const user = getUser();
+  if (navModeration) {
+    navModeration.hidden = !canModerate();
+  }
   authBtn.replaceChildren();
   if (user) {
     const chip = document.createElement('span');
@@ -161,6 +172,7 @@ function parseRoute() {
     const slug = decodeURIComponent(path.slice('channel/'.length).split('/')[0]);
     return { name: 'channel', slug };
   }
+  if (path === 'moderation') return { name: 'moderation' };
   return { name: 'home' };
 }
 
@@ -263,6 +275,105 @@ async function renderChannel(slug) {
   }
 }
 
+async function renderModeration() {
+  clearWatchPoll();
+  if (!getToken() || !canModerate()) {
+    appEl.innerHTML =
+      '<h1 class="page-title">Модерация</h1><p class="empty-state">Доступ только для модераторов и администраторов.</p>';
+    return;
+  }
+  appEl.innerHTML = '<p class="muted">Загрузка жалоб…</p>';
+  try {
+    const page = await api('/moderation/reports?status=OPEN&page=0&size=50');
+  const items = page.items || [];
+    if (items.length === 0) {
+      appEl.innerHTML =
+        '<h1 class="page-title">Модерация</h1><p class="empty-state">Нет открытых жалоб.</p>';
+      return;
+    }
+    const rows = items
+      .map(
+        (r) => `
+      <tr data-report-id="${escapeHtml(r.id)}">
+        <td><a href="#/watch/${escapeHtml(r.videoId)}">${escapeHtml(r.videoTitle)}</a><br>
+        <span class="muted">${escapeHtml(r.channelTitle || '')}</span></td>
+        <td>${escapeHtml(r.reporterName)}</td>
+        <td class="mod-reason">${escapeHtml(r.reason)}</td>
+        <td class="mod-actions">
+          <button type="button" class="btn-secondary btn-hide-video" data-id="${escapeHtml(r.id)}">Скрыть видео</button>
+          <button type="button" class="btn-text btn-dismiss-report" data-id="${escapeHtml(r.id)}">Отклонить</button>
+        </td>
+      </tr>`
+      )
+      .join('');
+    appEl.innerHTML = `
+      <h1 class="page-title">Модерация — открытые жалобы</h1>
+      <div class="mod-table-wrap">
+        <table class="mod-table">
+          <thead><tr><th>Видео</th><th>Автор жалобы</th><th>Причина</th><th>Действия</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>`;
+    appEl.querySelectorAll('.btn-hide-video').forEach((btn) => {
+      btn.addEventListener('click', () => resolveReport(btn.dataset.id, 'HIDE_VIDEO'));
+    });
+    appEl.querySelectorAll('.btn-dismiss-report').forEach((btn) => {
+      btn.addEventListener('click', () => resolveReport(btn.dataset.id, 'DISMISS'));
+    });
+  } catch (e) {
+    appEl.innerHTML = `<h1 class="page-title">Модерация</h1><p class="form-error">${escapeHtml(e.message)}</p>`;
+  }
+}
+
+async function resolveReport(reportId, action) {
+  const note =
+    action === 'HIDE_VIDEO'
+      ? 'Скрыто по результатам модерации'
+      : 'Жалоба отклонена';
+  try {
+    await api(`/moderation/reports/${reportId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ action, resolutionNote: note }),
+    });
+    await renderModeration();
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+async function submitVideoReport(videoId) {
+  if (!getToken()) {
+    openAuth();
+    return;
+  }
+  const reason = window.prompt('Опишите причину жалобы (обязательно):');
+  if (!reason || !reason.trim()) {
+    return;
+  }
+  try {
+    await api(`/videos/${videoId}/reports`, {
+      method: 'POST',
+      body: JSON.stringify({ reason: reason.trim() }),
+    });
+    alert('Жалоба отправлена.');
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+async function hideComment(commentId, videoId) {
+  if (!canModerate()) return;
+  try {
+    await api(`/moderation/comments/${commentId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ hidden: true }),
+    });
+    await loadComments(videoId);
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
 async function toggleChannelSubscription(slug) {
   if (!getToken()) {
     openAuth();
@@ -291,7 +402,9 @@ function renderCard(v) {
           <h3 class="card-title">${escapeHtml(v.title)}</h3>
         </div>
       </a>
-      <p class="card-meta card-meta-footer">${channelPart} · ${escapeHtml(formatViews(v.viewCount))}</p>
+      <p class="card-meta card-meta-footer">${channelPart} · ${escapeHtml(formatViews(v.viewCount))}${
+    v.status && v.status !== 'READY' ? ` · <span class="status-pill">${escapeHtml(v.status)}</span>` : ''
+  }</p>
     </article>`;
 }
 
@@ -374,6 +487,7 @@ async function mountWatchEngagement(detail) {
       <div class="like-row">
         <button type="button" id="like-btn" class="btn-secondary like-btn">♡ Лайк</button>
         <span id="like-count" class="muted"></span>
+        <button type="button" id="report-btn" class="btn-text report-btn">Пожаловаться</button>
       </div>
       <section class="comments-section" aria-label="Комментарии">
         <h2 class="comments-title">Комментарии</h2>
@@ -386,6 +500,7 @@ async function mountWatchEngagement(detail) {
       </section>`;
     section.appendChild(box);
     document.getElementById('like-btn').addEventListener('click', () => toggleLike(detail.id));
+    document.getElementById('report-btn').addEventListener('click', () => submitVideoReport(detail.id));
     const form = document.getElementById('comment-form');
     form.addEventListener('submit', (ev) => submitComment(ev, detail.id));
     if (getToken()) {
@@ -464,6 +579,14 @@ async function loadComments(videoId) {
       const head = document.createElement('div');
       head.className = 'comment-head';
       head.textContent = `${c.authorName} · ${formatDate(c.createdAt)}`;
+      if (canModerate()) {
+        const hideBtn = document.createElement('button');
+        hideBtn.type = 'button';
+        hideBtn.className = 'btn-text comment-hide-btn';
+        hideBtn.textContent = 'Скрыть';
+        hideBtn.addEventListener('click', () => hideComment(c.id, videoId));
+        head.append(' ', hideBtn);
+      }
       const body = document.createElement('p');
       body.className = 'comment-body';
       body.textContent = c.body;
@@ -638,8 +761,13 @@ async function paintWatchPage(detail, options = { fullRender: true }) {
   banner.className = 'status-banner';
   banner.id = 'watch-status-banner';
   banner.hidden = detail.status === 'READY';
-  banner.textContent =
-    detail.status !== 'READY' ? `Статус: ${detail.status}. Обновляем автоматически.` : '';
+  if (detail.status === 'HIDDEN') {
+    banner.hidden = false;
+    banner.textContent = 'Видео скрыто модерацией. Доступно только владельцу канала.';
+  } else {
+    banner.textContent =
+      detail.status !== 'READY' ? `Статус: ${detail.status}. Обновляем автоматически.` : '';
+  }
 
   const desc = document.createElement('p');
   desc.className = 'watch-desc';
@@ -795,6 +923,7 @@ function route() {
   else if (r.name === 'upload') renderUpload();
   else if (r.name === 'search') renderSearch(r.q);
   else if (r.name === 'channel') renderChannel(r.slug);
+  else if (r.name === 'moderation') renderModeration();
 }
 
 function setAuthMode(mode) {

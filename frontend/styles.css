@@ -260,8 +260,52 @@ a {
 .like-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.75rem;
   margin-bottom: 1.25rem;
+}
+
+.report-btn {
+  margin-left: auto;
+}
+
+.mod-table-wrap {
+  overflow-x: auto;
+}
+
+.mod-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.mod-table th,
+.mod-table td {
+  border-bottom: 1px solid var(--border);
+  padding: 0.65rem 0.5rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.mod-reason {
+  max-width: 28rem;
+  white-space: pre-wrap;
+}
+
+.mod-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 9rem;
+}
+
+.status-pill {
+  color: #f5a623;
+}
+
+.comment-hide-btn {
+  font-size: 0.8rem;
+  margin-left: 0.5rem;
 }
 
 .like-btn.like-btn--active {

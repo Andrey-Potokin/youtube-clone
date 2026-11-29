@@ -1,11 +1,14 @@
 package com.youtubeclone.web;
 
 import com.youtubeclone.security.SecurityUtils;
+import com.youtubeclone.service.ModerationService;
 import com.youtubeclone.service.VideoEngagementService;
 import com.youtubeclone.web.dto.CommentResponse;
 import com.youtubeclone.web.dto.CreateCommentRequest;
+import com.youtubeclone.web.dto.CreateReportRequest;
 import com.youtubeclone.web.dto.LikeStateResponse;
 import com.youtubeclone.web.dto.PagedResponse;
+import com.youtubeclone.web.dto.ReportCreatedResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -25,9 +28,14 @@ import java.util.UUID;
 public class VideoEngagementController {
 
     private final VideoEngagementService engagementService;
+    private final ModerationService moderationService;
 
-    public VideoEngagementController(VideoEngagementService engagementService) {
+    public VideoEngagementController(
+            VideoEngagementService engagementService,
+            ModerationService moderationService
+    ) {
         this.engagementService = engagementService;
+        this.moderationService = moderationService;
     }
 
     @GetMapping("/like")
@@ -58,5 +66,15 @@ public class VideoEngagementController {
     ) {
         UUID userId = SecurityUtils.requireCurrentUserId();
         return engagementService.addComment(userId, videoId, request);
+    }
+
+    @PostMapping("/reports")
+    @ResponseStatus(HttpStatus.CREATED)
+    ReportCreatedResponse reportVideo(
+            @PathVariable UUID videoId,
+            @Valid @RequestBody CreateReportRequest request
+    ) {
+        UUID userId = SecurityUtils.requireCurrentUserId();
+        return moderationService.createReport(userId, videoId, request);
     }
 }
