@@ -343,6 +343,17 @@ a {
   align-items: center;
   gap: 0.35rem;
   margin-left: auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 100%;
+}
+
+.playlist-add-hint {
+  font-size: 0.85rem;
+}
+
+.playlist-add-hint a {
+  color: var(--accent);
 }
 
 .playlist-add-select {
@@ -352,6 +363,40 @@ a {
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text);
+}
+
+.app-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 1.5rem;
+  transform: translateX(-50%) translateY(120%);
+  z-index: 100;
+  max-width: min(24rem, calc(100vw - 2rem));
+  padding: 0.75rem 1.1rem;
+  border-radius: 10px;
+  font-size: 0.95rem;
+  line-height: 1.35;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.22s ease, opacity 0.22s ease;
+}
+
+.app-toast--visible {
+  transform: translateX(-50%) translateY(0);
+  opacity: 1;
+}
+
+.app-toast--success {
+  border-color: #2d6a2d;
+  background: #1a2e1a;
+}
+
+.app-toast--error {
+  border-color: #7a2d2d;
+  background: #2e1a1a;
 }
 
 .like-btn.like-btn--active {

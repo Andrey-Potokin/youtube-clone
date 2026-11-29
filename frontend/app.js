@@ -25,6 +25,7 @@ const reportSubmit = document.getElementById('report-submit');
 let authMode = 'login';
 let watchPollTimer = null;
 let watchPollInFlight = false;
+let toastHideTimer = null;
 /** Снимок последнего состояния страницы просмотра (без повторного playback). */
 let watchPageState = { videoId: null, status: null, playbackUrl: null };
 
@@ -98,7 +99,42 @@ function updateAuthButton() {
   }
 }
 
-async function api(path, options = {}) {
+let refreshAccessInFlight = null;
+
+async function refreshAccessToken() {
+  if (refreshAccessInFlight) {
+    return refreshAccessInFlight;
+  }
+  refreshAccessInFlight = (async () => {
+    const res = await fetch('/api/v1/auth/refresh', { method: 'POST', credentials: 'include' });
+    if (!res.ok) {
+      return false;
+    }
+    const auth = await res.json();
+    setSession(auth);
+    return true;
+  })();
+  try {
+    return await refreshAccessInFlight;
+  } finally {
+    refreshAccessInFlight = null;
+  }
+}
+
+function apiErrorMessage(status, payload) {
+  if (payload && typeof payload === 'object' && payload.message) {
+    return payload.message;
+  }
+  if (status === 401) {
+    return 'Сессия истекла. Войдите снова.';
+  }
+  if (status === 403) {
+    return 'Доступ запрещён. Выйдите и войдите снова или обновите страницу.';
+  }
+  return `Ошибка ${status}`;
+}
+
+async function api(path, options = {}, retriedAfterRefresh = false) {
   const headers = { ...(options.headers || {}) };
   const hasBody = options.body !== undefined && options.body !== null;
   if (hasBody && !(options.body instanceof FormData)) {
@@ -123,16 +159,46 @@ async function api(path, options = {}) {
     }
   }
   if (!res.ok) {
-    const msg =
-      payload && typeof payload === 'object' && payload.message
-        ? payload.message
-        : `Ошибка ${res.status}`;
+    const hasApiMessage = Boolean(payload && typeof payload === 'object' && payload.message);
+    const canRefresh =
+      !retriedAfterRefresh &&
+      getToken() &&
+      (res.status === 401 || (res.status === 403 && path !== '/auth/refresh' && !hasApiMessage));
+    if (canRefresh) {
+      const refreshed = await refreshAccessToken();
+      if (refreshed) {
+        return api(path, options, true);
+      }
+      clearSession();
+      updateAuthButton();
+    }
+    const msg = apiErrorMessage(res.status, payload);
     const err = new Error(msg);
     err.status = res.status;
     err.payload = payload;
     throw err;
   }
   return payload;
+}
+
+function showToast(message, type = 'success') {
+  let el = document.getElementById('app-toast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'app-toast';
+    el.className = 'app-toast';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    document.body.appendChild(el);
+  }
+  el.textContent = message;
+  el.className = `app-toast app-toast--${type} app-toast--visible`;
+  if (toastHideTimer) {
+    clearTimeout(toastHideTimer);
+  }
+  toastHideTimer = setTimeout(() => {
+    el.classList.remove('app-toast--visible');
+  }, 3500);
 }
 
 function escapeHtml(str) {
@@ -541,6 +607,35 @@ async function refreshWatchState(videoId) {
   }
 }
 
+function watchStatusBannerText(detail) {
+  if (detail.status === 'HIDDEN') {
+    return 'Видео скрыто модерацией. Доступно только владельцу канала.';
+  }
+  switch (detail.status) {
+    case 'UPLOADING':
+      return 'Загрузка ещё не завершена. Подождите немного — страница обновится сама.';
+    case 'PROCESSING':
+      return 'Готовим видео к просмотру. Это займёт немного времени — обновим страницу автоматически.';
+    case 'FAILED':
+      return 'Не удалось обработать видео. Попробуйте загрузить файл ещё раз.';
+    default:
+      return detail.status === 'READY' ? '' : 'Подготавливаем видео…';
+  }
+}
+
+function patchWatchStatusBanner(detail) {
+  const banner = document.getElementById('watch-status-banner');
+  if (!banner) return;
+  const text = watchStatusBannerText(detail);
+  if (detail.status === 'READY') {
+    banner.hidden = true;
+    banner.textContent = '';
+  } else {
+    banner.hidden = !text;
+    banner.textContent = text;
+  }
+}
+
 function patchWatchMeta(detail) {
   const metaEl = document.getElementById('watch-meta');
   if (metaEl) {
@@ -564,44 +659,83 @@ function updateReportButtonVisibility(detail) {
   reportBtn.disabled = !showReport;
 }
 
+async function addVideoToPlaylist(videoId, playlistId) {
+  if (!playlistId) {
+    showToast('Выберите плейлист в списке.', 'error');
+    return;
+  }
+  const btn = document.getElementById('playlist-add-btn');
+  if (btn) btn.disabled = true;
+  try {
+    await api(`/playlists/${playlistId}/items`, {
+      method: 'POST',
+      body: JSON.stringify({ videoId }),
+    });
+    const selectEl = document.getElementById('playlist-add-select');
+    const name =
+      selectEl && selectEl.selectedOptions.length
+        ? selectEl.selectedOptions[0].textContent
+        : 'плейлист';
+    showToast(`Видео добавлено в «${name}».`, 'success');
+  } catch (e) {
+    showToast(e.message, 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function hidePlaylistAddUi() {
+  const wrap = document.getElementById('playlist-add-wrap');
+  const select = document.getElementById('playlist-add-select');
+  const btn = document.getElementById('playlist-add-btn');
+  const hint = document.getElementById('playlist-add-hint');
+  if (wrap) wrap.hidden = true;
+  if (select) select.hidden = true;
+  if (btn) btn.hidden = true;
+  if (hint) hint.hidden = true;
+}
+
 async function refreshPlaylistAddUi(detail) {
   const wrap = document.getElementById('playlist-add-wrap');
   const select = document.getElementById('playlist-add-select');
   const btn = document.getElementById('playlist-add-btn');
-  if (!wrap || !select || !btn) return;
-  if (!getToken() || !detail.owner || !detail.channelSlug) {
-    wrap.hidden = true;
+  const hint = document.getElementById('playlist-add-hint');
+  if (!wrap || !select || !btn || !hint) return;
+
+  if (!getToken() || detail.owner !== true || !detail.channelSlug) {
+    hidePlaylistAddUi();
     return;
   }
+
   try {
     const playlists = await api(`/channels/${encodeURIComponent(detail.channelSlug)}/playlists`);
-    select.replaceChildren();
+    wrap.hidden = false;
     if (!playlists.length) {
-      wrap.hidden = true;
+      select.hidden = true;
+      btn.hidden = true;
+      hint.hidden = false;
+      hint.innerHTML = `Сначала <a href="#/channel/${escapeHtml(detail.channelSlug)}">создайте плейлист</a> на канале.`;
       return;
     }
+
+    select.replaceChildren();
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = 'Выберите плейлист';
+    placeholder.disabled = true;
+    placeholder.selected = true;
+    select.appendChild(placeholder);
     for (const p of playlists) {
       const opt = document.createElement('option');
       opt.value = p.id;
       opt.textContent = p.title;
       select.appendChild(opt);
     }
-    wrap.hidden = false;
-    btn.onclick = async () => {
-      const playlistId = select.value;
-      if (!playlistId) return;
-      try {
-        await api(`/playlists/${playlistId}/items`, {
-          method: 'POST',
-          body: JSON.stringify({ videoId: detail.id }),
-        });
-        alert('Добавлено в плейлист.');
-      } catch (e) {
-        alert(e.message);
-      }
-    };
+    select.hidden = false;
+    btn.hidden = false;
+    hint.hidden = true;
   } catch {
-    wrap.hidden = true;
+    hidePlaylistAddUi();
   }
 }
 
@@ -633,7 +767,13 @@ function ensureWatchEngagementDelegation(box) {
     if (e.target.closest('#report-btn')) {
       e.preventDefault();
       openReportDialog(videoId);
+      return;
     }
+  if (e.target.closest('#playlist-add-btn')) {
+    e.preventDefault();
+    const selectEl = document.getElementById('playlist-add-select');
+    addVideoToPlaylist(videoId, selectEl ? selectEl.value : '');
+  }
   });
   const form = box.querySelector('#comment-form');
   if (form) {
@@ -672,8 +812,11 @@ async function mountWatchEngagement(detail) {
         <span id="like-count" class="muted"></span>
         <button type="button" id="report-btn" class="btn-text report-btn">Пожаловаться</button>
         <span id="playlist-add-wrap" class="playlist-add-wrap" hidden>
-          <select id="playlist-add-select" class="playlist-add-select" aria-label="Плейлист"></select>
-          <button type="button" id="playlist-add-btn" class="btn-text">В плейлист</button>
+          <select id="playlist-add-select" class="playlist-add-select" aria-label="Плейлист" hidden>
+            <option value="">Выберите плейлист</option>
+          </select>
+          <button type="button" id="playlist-add-btn" class="btn-text" hidden>В плейлист</button>
+          <span id="playlist-add-hint" class="playlist-add-hint muted" hidden></span>
         </span>
       </div>
       <section class="comments-section" aria-label="Комментарии">
@@ -842,7 +985,10 @@ function renderPlayerArea(detail, playbackUrl, errorMessage) {
     const p = document.createElement('p');
     p.className = 'thumb-placeholder';
     p.id = 'watch-processing-msg';
-    p.textContent = 'Видео обрабатывается…';
+    p.textContent =
+      detail.status === 'UPLOADING'
+        ? 'Завершаем загрузку…'
+        : 'Создаём превью и проверяем файл…';
     wrap.appendChild(p);
   } else if (detail.status === 'FAILED') {
     const p = document.createElement('p');
@@ -898,20 +1044,14 @@ async function paintWatchPage(detail, options = { fullRender: true }) {
       playerHost.replaceChildren(renderPlayerArea(detail, playbackUrl, playbackError));
     }
     patchWatchMeta(detail);
-    const banner = document.getElementById('watch-status-banner');
-    if (banner) {
-      banner.hidden = detail.status === 'READY';
-    }
+    patchWatchStatusBanner(detail);
     await mountWatchEngagement(detail);
     return;
   }
 
   if (!options.fullRender && existingLayout && !becameReady) {
     patchWatchMeta(detail);
-    const banner = document.getElementById('watch-status-banner');
-    if (banner && detail.status !== 'READY') {
-      banner.textContent = `Статус: ${detail.status}. Обновляем автоматически.`;
-    }
+    patchWatchStatusBanner(detail);
     if (detail.status === 'READY') {
       await mountWatchEngagement(detail);
     }
@@ -945,14 +1085,9 @@ async function paintWatchPage(detail, options = { fullRender: true }) {
   const banner = document.createElement('p');
   banner.className = 'status-banner';
   banner.id = 'watch-status-banner';
-  banner.hidden = detail.status === 'READY';
-  if (detail.status === 'HIDDEN') {
-    banner.hidden = false;
-    banner.textContent = 'Видео скрыто модерацией. Доступно только владельцу канала.';
-  } else {
-    banner.textContent =
-      detail.status !== 'READY' ? `Статус: ${detail.status}. Обновляем автоматически.` : '';
-  }
+  const statusText = watchStatusBannerText(detail);
+  banner.hidden = detail.status === 'READY' || !statusText;
+  banner.textContent = statusText;
 
   const desc = document.createElement('p');
   desc.className = 'watch-desc';
@@ -1100,6 +1235,10 @@ async function onUploadSubmit(ev) {
     errEl.textContent = e.message;
     errEl.hidden = false;
     submitBtn.disabled = false;
+    if ((e.status === 401 || e.status === 403) && !getToken()) {
+      statusEl.textContent = '';
+      setTimeout(() => openAuth(), 0);
+    }
   }
 }
 
