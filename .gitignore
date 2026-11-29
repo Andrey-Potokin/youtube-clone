@@ -33,3 +33,9 @@ data/
 
 .DS_Store
 Thumbs.db
+
+# Случайные файлы от вывода docker pull в корне репозитория
+/=
+/reading
+/resolve
+/transferring
