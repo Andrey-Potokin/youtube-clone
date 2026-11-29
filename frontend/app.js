@@ -769,11 +769,18 @@ function ensureWatchEngagementDelegation(box) {
       openReportDialog(videoId);
       return;
     }
-  if (e.target.closest('#playlist-add-btn')) {
-    e.preventDefault();
-    const selectEl = document.getElementById('playlist-add-select');
-    addVideoToPlaylist(videoId, selectEl ? selectEl.value : '');
-  }
+    if (e.target.closest('#playlist-add-btn')) {
+      e.preventDefault();
+      const selectEl = document.getElementById('playlist-add-select');
+      addVideoToPlaylist(videoId, selectEl ? selectEl.value : '');
+      return;
+    }
+    const revokeBtn = e.target.closest('.video-access-revoke');
+    if (revokeBtn) {
+      e.preventDefault();
+      const targetUserId = revokeBtn.getAttribute('data-user-id');
+      if (targetUserId) revokeVideoAccess(videoId, targetUserId);
+    }
   });
   const form = box.querySelector('#comment-form');
   if (form) {
@@ -782,12 +789,101 @@ function ensureWatchEngagementDelegation(box) {
       if (id) submitComment(ev, id);
     });
   }
+  const accessForm = box.querySelector('#video-access-form');
+  if (accessForm) {
+    accessForm.addEventListener('submit', (ev) => {
+      const id = box.dataset.videoId;
+      if (id) submitVideoAccessGrant(ev, id);
+    });
+  }
+}
+
+function updateVideoAccessSectionVisibility(detail) {
+  const section = document.getElementById('video-access-section');
+  if (!section) return;
+  const show =
+    detail.owner === true && detail.visibility === 'PRIVATE' && detail.status === 'READY' && getToken();
+  section.hidden = !show;
+}
+
+async function refreshVideoAccessList(videoId) {
+  const section = document.getElementById('video-access-section');
+  const list = document.getElementById('video-access-list');
+  if (!section || section.hidden || !list) return;
+  list.replaceChildren();
+  const loading = document.createElement('li');
+  loading.className = 'muted';
+  loading.textContent = 'Загрузка…';
+  list.appendChild(loading);
+  try {
+    const entries = await api(`/videos/${videoId}/access`);
+    list.replaceChildren();
+    if (!entries.length) {
+      const li = document.createElement('li');
+      li.className = 'muted';
+      li.textContent = 'Добавьте email пользователя, зарегистрированного в сервисе.';
+      list.appendChild(li);
+      return;
+    }
+    for (const entry of entries) {
+      const li = document.createElement('li');
+      li.className = 'video-access-item';
+      const label = document.createElement('span');
+      label.textContent = `${entry.displayName || entry.email} (${entry.email})`;
+      const revoke = document.createElement('button');
+      revoke.type = 'button';
+      revoke.className = 'btn-text video-access-revoke';
+      revoke.setAttribute('data-user-id', entry.userId);
+      revoke.textContent = 'Убрать';
+      li.append(label, revoke);
+      list.appendChild(li);
+    }
+  } catch (e) {
+    list.replaceChildren();
+    const li = document.createElement('li');
+    li.className = 'form-error';
+    li.textContent = e.message;
+    list.appendChild(li);
+  }
+}
+
+async function submitVideoAccessGrant(ev, videoId) {
+  ev.preventDefault();
+  const input = document.getElementById('video-access-email');
+  const errEl = document.getElementById('video-access-error');
+  if (!input || !errEl) return;
+  const email = input.value.trim();
+  errEl.hidden = true;
+  if (!email) return;
+  try {
+    await api(`/videos/${videoId}/access`, {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+    input.value = '';
+    showToast('Доступ выдан.', 'success');
+    await refreshVideoAccessList(videoId);
+  } catch (e) {
+    errEl.textContent = e.message;
+    errEl.hidden = false;
+  }
+}
+
+async function revokeVideoAccess(videoId, targetUserId) {
+  try {
+    await api(`/videos/${videoId}/access/${targetUserId}`, { method: 'DELETE' });
+    showToast('Доступ отозван.', 'success');
+    await refreshVideoAccessList(videoId);
+  } catch (e) {
+    showToast(e.message, 'error');
+  }
 }
 
 function wireWatchEngagement(box, detail) {
   box.dataset.videoId = detail.id;
   updateReportButtonVisibility(detail);
   updateCommentFormVisibility();
+  updateVideoAccessSectionVisibility(detail);
   ensureWatchEngagementDelegation(box);
 }
 
@@ -819,6 +915,16 @@ async function mountWatchEngagement(detail) {
           <span id="playlist-add-hint" class="playlist-add-hint muted" hidden></span>
         </span>
       </div>
+      <section id="video-access-section" class="video-access-section" hidden aria-label="Доступ к приватному видео">
+        <h2 class="video-access-title">Кому доступно</h2>
+        <p class="muted video-access-hint">Приватное видео видят только вы и пользователи из списка.</p>
+        <form id="video-access-form" class="video-access-form">
+          <input type="email" id="video-access-email" class="video-access-email" placeholder="email@example.com" required autocomplete="email">
+          <button type="submit" class="btn-secondary">Добавить</button>
+        </form>
+        <p id="video-access-error" class="form-error" hidden></p>
+        <ul id="video-access-list" class="video-access-list"></ul>
+      </section>
       <section class="comments-section" aria-label="Комментарии">
         <h2 class="comments-title">Комментарии</h2>
         <ul id="comments-list" class="comments-list"></ul>
@@ -833,6 +939,7 @@ async function mountWatchEngagement(detail) {
   wireWatchEngagement(box, detail);
   await refreshLikeState(detail.id);
   await refreshPlaylistAddUi(detail);
+  await refreshVideoAccessList(detail.id);
   await loadComments(detail.id);
 }
 
@@ -1142,6 +1249,7 @@ function renderUpload() {
           <option value="UNLISTED">По ссылке</option>
           <option value="PRIVATE">Приватное</option>
         </select>
+        <span class="field-hint muted">Для «Приватное» после загрузки на странице просмотра добавьте email пользователей.</span>
       </label>
       <label class="field">
         <span>Файл MP4</span>

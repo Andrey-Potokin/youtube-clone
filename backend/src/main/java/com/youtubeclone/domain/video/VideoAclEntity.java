@@ -49,4 +49,16 @@ public class VideoAclEntity {
     public void setUserId(UUID userId) {
         this.userId = userId;
     }
+
+    public UUID getGrantedBy() {
+        return grantedBy;
+    }
+
+    public void setGrantedBy(UUID grantedBy) {
+        this.grantedBy = grantedBy;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
 }
