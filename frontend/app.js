@@ -1,5 +1,6 @@
 const AUTH_KEY = 'yt_access_token';
 const USER_KEY = 'yt_user';
+const VIEW_RECORDED_PREFIX = 'yt_view_recorded:';
 
 const appEl = document.getElementById('app');
 const authBtn = document.getElementById('auth-btn');
@@ -300,11 +301,18 @@ function resetWatchPageState() {
 
 async function renderWatch(videoId) {
   clearWatchPoll();
-  resetWatchPageState();
-  appEl.innerHTML = '<p class="muted">Загрузка…</p>';
+  const sameReadyPage =
+    watchPageState.videoId === videoId &&
+    watchPageState.status === 'READY' &&
+    watchPageState.playbackUrl &&
+    document.getElementById('watch-layout');
+  if (!sameReadyPage) {
+    resetWatchPageState();
+    appEl.innerHTML = '<p class="muted">Загрузка…</p>';
+  }
   try {
     const detail = await api(`/videos/${videoId}`);
-    await paintWatchPage(detail, { fullRender: true });
+    await paintWatchPage(detail, { fullRender: !sameReadyPage });
     if (detail.status === 'PROCESSING' || detail.status === 'UPLOADING') {
       watchPollTimer = setInterval(() => refreshWatchState(videoId), 4000);
     }
@@ -484,6 +492,30 @@ async function submitComment(ev, videoId) {
   }
 }
 
+function viewRecordedStorageKey(videoId) {
+  return `${VIEW_RECORDED_PREFIX}${videoId}`;
+}
+
+function attachViewOnPlay(videoEl, videoId) {
+  videoEl.addEventListener(
+    'play',
+    async () => {
+      if (sessionStorage.getItem(viewRecordedStorageKey(videoId))) {
+        return;
+      }
+      try {
+        await api(`/videos/${videoId}/views`, { method: 'POST' });
+        sessionStorage.setItem(viewRecordedStorageKey(videoId), '1');
+        const detail = await api(`/videos/${videoId}`);
+        patchWatchMeta(detail);
+      } catch {
+        /* не блокируем воспроизведение */
+      }
+    },
+    { once: true }
+  );
+}
+
 function renderPlayerArea(detail, playbackUrl, errorMessage) {
   const wrap = document.createElement('div');
   wrap.className = 'player-wrap';
@@ -494,6 +526,7 @@ function renderPlayerArea(detail, playbackUrl, errorMessage) {
     video.playsInline = true;
     video.preload = 'metadata';
     video.src = playbackUrl;
+    attachViewOnPlay(video, detail.id);
     wrap.appendChild(video);
   } else if (detail.status === 'READY' && errorMessage) {
     const p = document.createElement('p');

@@ -269,7 +269,7 @@ seed создаёт:
 
 | Сущность | Значение |
 |----------|----------|
-| Пользователь | `demo@example.com` / пароль из `DEMO_USER_PASSWORD` в `.env` |
+| Пользователи | `demo@example.com` (USER), `mod@example.com` (MODERATOR), `admin@example.com` (ADMIN) — общий пароль из `DEMO_USER_PASSWORD` в `.env` |
 | Канал | привязан к demo |
 | Видео | 1–2 записи `READY` + маленький sample `.mp4` и превью в MinIO |
 
@@ -279,7 +279,8 @@ seed создаёт:
 
 | Симптом | Действие |
 |---------|----------|
-| API unhealthy | `docker compose logs api`, проверить JDBC и Flyway |
+| `[deploy] API не перешёл в состояние UP`, но `docker compose ps` — api healthy | На macOS часто нет `wget`; раньше из‑за этого не выполнялся seed. Обновите `infra/deploy.sh` (health через `curl`) и перезапустите `./infra/deploy.sh` или вручную seed (см. ниже) |
+| API unhealthy | `docker compose logs api`, проверить JDBC и Flyway. На **чистом** MinIO при первом старте мог ронять API вызов PutBucketCors (501) — обновите код и пересоберите `api`; при частичном деплое: `docker compose -f infra/docker-compose.yml --env-file .env up -d` |
 | Не качается MinIO-образ | Официальный `minio/minio` на Hub недоступен; по умолчанию `pgsty/minio` (см. `.env.example`). Не используйте `elestio/minio` (CVE-2025-62506) |
 | MinIO unhealthy, api не стартует | Healthcheck — TCP :9000, не HTTP/curl. Проверить `docker compose logs minio`, `MINIO_ROOT_*`, место на диске |
 | API не видит MinIO | `MINIO_ENDPOINT` в `.env` (по умолчанию `http://minio:9000`); бакет создаётся при старте API (`BucketInitializer`) |
@@ -287,6 +288,7 @@ seed создаёт:
 | Видео не играет | проверить presigned URL, CORS, Range в nginx |
 | Превью не появляется, статус `PROCESSING` | Загрузка прошла; смотреть `docker compose logs worker` (FFmpeg, MinIO). Застывшие `PENDING` в `media_jobs` — перезапустить worker |
 | 502 от nginx | API ещё не поднялся; подождать healthcheck |
+| Не входят `mod@` / `admin@` | Seed при деплое мог упасть (в логах deploy — «Seed не выполнен»). После `./infra/deploy.sh` или вручную: `docker compose -f infra/docker-compose.yml --env-file .env run --rm -e SPRING_PROFILES_ACTIVE=seed,prod -e DEMO_USER_PASSWORD=… api`. Пароль — только `DEMO_USER_PASSWORD`, не пароль от вашей регистрации |
 
 ## TLS (опционально, post-MVP)
 

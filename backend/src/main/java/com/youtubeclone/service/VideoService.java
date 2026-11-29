@@ -149,20 +149,29 @@ public class VideoService {
         return toDetail(video, channel);
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
     public PlaybackResponse getPlayback(UUID videoId, Optional<UUID> viewerId) {
         VideoEntity video = loadVideo(videoId);
         videoAccessService.requireView(video, viewerId);
         if (!"READY".equals(video.getStatus())) {
             throw new ServiceException(HttpStatus.CONFLICT, "Видео ещё обрабатывается");
         }
-        videoRepository.incrementViewCount(videoId);
 
         String playbackUrl = objectStorageService.presignedGetUrl(video.getObjectKey());
         String thumbnailUrl = video.getThumbnailKey() != null
                 ? objectStorageService.presignedGetUrl(video.getThumbnailKey())
                 : null;
         return new PlaybackResponse(videoId, playbackUrl, thumbnailUrl, playbackPresignMinutes);
+    }
+
+    @Transactional
+    public void recordView(UUID videoId, Optional<UUID> viewerId) {
+        VideoEntity video = loadVideo(videoId);
+        videoAccessService.requireView(video, viewerId);
+        if (!"READY".equals(video.getStatus())) {
+            return;
+        }
+        videoRepository.incrementViewCount(videoId);
     }
 
     private VideoEntity loadVideo(UUID videoId) {

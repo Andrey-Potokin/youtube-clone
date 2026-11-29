@@ -70,4 +70,10 @@ public class VideoController {
     PlaybackResponse playback(@PathVariable UUID videoId) {
         return videoService.getPlayback(videoId, SecurityUtils.currentUserId());
     }
+
+    @PostMapping("/{videoId}/views")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void recordView(@PathVariable UUID videoId) {
+        videoService.recordView(videoId, SecurityUtils.currentUserId());
+    }
 }

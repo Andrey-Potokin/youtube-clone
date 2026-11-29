@@ -55,7 +55,8 @@ public class ObjectStorageService {
         } catch (S3Exception e) {
             if (e.statusCode() == 404 || "NoSuchBucket".equals(e.awsErrorDetails().errorCode())) {
                 s3Client.createBucket(CreateBucketRequest.builder().bucket(bucket).build());
-                configureCors();
+                // MinIO не реализует PutBucketCors (501); CORS включён на стороне сервера по умолчанию.
+                tryConfigureCors();
                 log.info("Created MinIO bucket '{}'", bucket);
                 return;
             }
@@ -127,8 +128,14 @@ public class ObjectStorageService {
     private void tryConfigureCors() {
         try {
             configureCors();
+        } catch (S3Exception e) {
+            if (e.statusCode() == 501) {
+                log.info("Bucket CORS API not supported by storage (MinIO uses server-default CORS)");
+                return;
+            }
+            log.warn("Bucket CORS update failed: {}", e.getMessage());
         } catch (Exception e) {
-            log.debug("MinIO CORS update: {}", e.getMessage());
+            log.warn("Bucket CORS update failed: {}", e.getMessage());
         }
     }
 

@@ -75,12 +75,25 @@ run_tests() {
   fi
 }
 
+fetch_url() {
+  local url="$1"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsS --max-time 5 "${url}" 2>/dev/null
+    return
+  fi
+  if command -v wget >/dev/null 2>&1; then
+    wget -qO- "${url}" 2>/dev/null
+    return
+  fi
+  return 1
+}
+
 wait_for_health() {
   local url="$1"
   local attempts="${2:-60}"
   local i
   for ((i = 1; i <= attempts; i++)); do
-    if wget -qO- "${url}" 2>/dev/null | grep -q '"status":"UP"'; then
+    if fetch_url "${url}" | grep -q '"status":"UP"'; then
       return 0
     fi
     sleep 2
@@ -123,7 +136,7 @@ main() {
   log "Готово. Откройте http://127.0.0.1:${port}/"
   log "Swagger: http://127.0.0.1:${port}/swagger-ui.html"
   if [[ -n "${DEMO_USER_PASSWORD:-}" ]]; then
-    log "Demo: demo@example.com / пароль из DEMO_USER_PASSWORD в .env"
+    log "Demo: demo@ / mod@ / admin@ example.com — пароль из DEMO_USER_PASSWORD в .env"
   fi
 }
 

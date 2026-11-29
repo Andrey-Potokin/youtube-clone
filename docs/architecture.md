@@ -205,8 +205,9 @@ sequenceDiagram
 3. HTML5 `<video>` использует **HTTP Range**; MinIO и nginx должны пробрасывать
    `Accept-Ranges`, `Content-Range`.
 
-Просмотры: атомарный инкремент `view_count` (или отдельная таблица событий с
-периодической агрегацией — для MVP достаточно денормализации в `videos`).
+Просмотры: `POST /api/v1/videos/{id}/views` после первого `play` в плеере (вкладка
+запоминает факт в `sessionStorage`; повторный вход на страницу без Play не считается).
+`GET .../playback` выдаёт только presigned URL, без инкремента.
 
 ### Обработка медиа (MVP)
 

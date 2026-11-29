@@ -13,7 +13,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 
 @Configuration
 @EnableMethodSecurity
-@Profile("!worker")
+@Profile("!worker & !seed")
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
@@ -33,6 +33,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/refresh").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/videos", "/api/v1/videos/**").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/videos/*/views").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/channels", "/api/v1/channels/**").permitAll()
                         .anyRequest().authenticated()
                 )
