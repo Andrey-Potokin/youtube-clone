@@ -71,6 +71,8 @@ docker-compose. Стек заменён с Python + FastAPI на Java по со�
 | `DELETE` | `/api/v1/videos/{id}/access/{userId}` | отозвать доступ (владелец) |
 | `GET` | `/api/v1/me/channel` | JWT — свой канал |
 | `GET` | `/api/v1/me/videos/shared` | JWT — приватные ролики, доступные по ACL |
+| `GET` | `/api/v1/admin/users?email=` | поиск пользователя (ADMIN) |
+| `PUT` | `/api/v1/admin/users/{id}/roles` | назначить роли `{ "roles": ["USER","MODERATOR"] }` (ADMIN) |
 
 **Видимость (как у YouTube + ACL из ТЗ):**
 

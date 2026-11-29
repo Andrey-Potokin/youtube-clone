@@ -15,6 +15,7 @@ const authSubmit = document.getElementById('auth-submit');
 const authCancel = document.getElementById('auth-cancel');
 const registerField = document.querySelector('.field-register');
 const navModeration = document.getElementById('nav-moderation');
+const navAdmin = document.getElementById('nav-admin');
 const navMyChannel = document.getElementById('nav-my-channel');
 const reportDialog = document.getElementById('report-dialog');
 const reportForm = document.getElementById('report-form');
@@ -63,6 +64,11 @@ function canModerate() {
   return roles.includes('MODERATOR') || roles.includes('ADMIN');
 }
 
+function canAdmin() {
+  const user = getUser();
+  return (user?.roles || []).includes('ADMIN');
+}
+
 function clearSession() {
   sessionStorage.removeItem(AUTH_KEY);
   sessionStorage.removeItem(USER_KEY);
@@ -74,12 +80,15 @@ function updateAuthButton() {
   if (navModeration) {
     navModeration.hidden = !canModerate();
   }
+  if (navAdmin) {
+    navAdmin.hidden = !canAdmin();
+  }
   if (navMyChannel) {
-  navMyChannel.hidden = !user;
-  navMyChannel.onclick = (e) => {
-    e.preventDefault();
-    goMyChannel();
-  };
+    navMyChannel.hidden = !user;
+    navMyChannel.onclick = (e) => {
+      e.preventDefault();
+      goMyChannel();
+    };
   }
   authBtn.replaceChildren();
   if (user) {
@@ -253,6 +262,7 @@ function parseRoute() {
     return { name: 'channel', slug };
   }
   if (path === 'moderation') return { name: 'moderation' };
+  if (path === 'admin') return { name: 'admin' };
   if (path.startsWith('playlist/')) {
     const id = path.slice('playlist/'.length).split('/')[0];
     return { name: 'playlist', id };
@@ -541,6 +551,89 @@ async function renderModeration() {
   } catch (e) {
     appEl.innerHTML = `<h1 class="page-title">Модерация</h1><p class="form-error">${escapeHtml(e.message)}</p>`;
   }
+}
+
+let adminTargetUser = null;
+
+async function renderAdmin() {
+  clearWatchPoll();
+  if (!getToken() || !canAdmin()) {
+    appEl.innerHTML =
+      '<h1 class="page-title">Администрирование</h1><p class="empty-state">Доступ только для ADMIN.</p>';
+    return;
+  }
+  adminTargetUser = null;
+  appEl.innerHTML = `
+    <h1 class="page-title">Роли пользователей</h1>
+    <p class="muted admin-hint">Назначайте MODERATOR или ADMIN. Пользователю нужна роль USER для обычных действий.</p>
+    <form class="admin-lookup-form" id="admin-lookup-form">
+      <label class="field">
+        <span>Email</span>
+        <input type="email" id="admin-lookup-email" required autocomplete="email">
+      </label>
+      <button type="submit" class="btn-secondary">Найти</button>
+    </form>
+    <p id="admin-lookup-error" class="form-error" hidden></p>
+    <section id="admin-roles-section" class="admin-roles-section" hidden>
+      <p id="admin-user-summary" class="card-meta"></p>
+      <form id="admin-roles-form">
+        <fieldset class="admin-role-fieldset">
+          <legend>Роли</legend>
+          <label class="admin-role-check"><input type="checkbox" name="role" value="USER"> USER</label>
+          <label class="admin-role-check"><input type="checkbox" name="role" value="MODERATOR"> MODERATOR</label>
+          <label class="admin-role-check"><input type="checkbox" name="role" value="ADMIN"> ADMIN</label>
+        </fieldset>
+        <button type="submit" class="btn-primary">Сохранить</button>
+      </form>
+      <p id="admin-roles-error" class="form-error" hidden></p>
+    </section>`;
+
+  document.getElementById('admin-lookup-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const errEl = document.getElementById('admin-lookup-error');
+    const section = document.getElementById('admin-roles-section');
+    errEl.hidden = true;
+    const email = document.getElementById('admin-lookup-email').value.trim();
+    try {
+      const user = await api(`/admin/users?email=${encodeURIComponent(email)}`);
+      adminTargetUser = user;
+      section.hidden = false;
+      document.getElementById('admin-user-summary').textContent = `${user.displayName || user.email} · ${user.email} · id ${user.id}`;
+      const boxes = document.querySelectorAll('#admin-roles-form input[name="role"]');
+      boxes.forEach((box) => {
+        box.checked = user.roles.includes(box.value);
+      });
+    } catch (e) {
+      adminTargetUser = null;
+      section.hidden = true;
+      errEl.textContent = e.message;
+      errEl.hidden = false;
+    }
+  });
+
+  document.getElementById('admin-roles-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const errEl = document.getElementById('admin-roles-error');
+    errEl.hidden = true;
+    if (!adminTargetUser) return;
+    const roles = [...document.querySelectorAll('#admin-roles-form input[name="role"]:checked')].map((el) => el.value);
+    if (!roles.length) {
+      errEl.textContent = 'Выберите хотя бы одну роль';
+      errEl.hidden = false;
+      return;
+    }
+    try {
+      const updated = await api(`/admin/users/${adminTargetUser.id}/roles`, {
+        method: 'PUT',
+        body: JSON.stringify({ roles }),
+      });
+      adminTargetUser = updated;
+      showToast('Роли обновлены. Новые права — после повторного входа.', 'success');
+    } catch (e) {
+      errEl.textContent = e.message;
+      errEl.hidden = false;
+    }
+  });
 }
 
 async function resolveReport(reportId, action) {
@@ -1426,6 +1519,7 @@ function route() {
   else if (r.name === 'search') renderSearch(r.q);
   else if (r.name === 'channel') renderChannel(r.slug);
   else if (r.name === 'moderation') renderModeration();
+  else if (r.name === 'admin') renderAdmin();
   else if (r.name === 'playlist') renderPlaylist(r.id);
 }
 
