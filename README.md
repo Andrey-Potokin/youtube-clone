@@ -53,8 +53,10 @@ docker-compose. Стек заменён с Python + FastAPI на Java по со�
 | `GET` | `/api/v1/videos` | публичная лента (`READY` + `PUBLIC`) |
 | `GET` | `/api/v1/videos/{id}` | по visibility / владельцу |
 | `GET` | `/api/v1/videos/{id}/playback` | presigned GET, инкремент просмотров |
+| `GET/PUT` | `/api/v1/videos/{id}/like` | состояние / переключить лайк (JWT для PUT) |
+| `GET/POST` | `/api/v1/videos/{id}/comments` | список / новый комментарий (JWT для POST) |
 
-Поток: инициация → загрузка MP4 в MinIO → `upload/complete` → worker (FFmpeg превью) → `status=READY`.
+Поток: инициация → загрузка MP4 в MinIO → `upload/complete` → worker (FFmpeg превью) → `status=READY` → лайк и комментарий на странице просмотра.
 
 Фронт (`frontend/`): главная с лентой, просмотр с плеером, загрузка MP4 с прогресс-баром, вход/регистрация.
 Для presigned URL из браузера задайте `MINIO_PUBLIC_ENDPOINT` (по умолчанию `http://localhost:9000`) и порт `MINIO_HTTP_PORT`.

@@ -129,6 +129,10 @@ function formatViews(n) {
   return new Intl.NumberFormat('ru-RU').format(n) + ' просмотров';
 }
 
+function formatLikes(n) {
+  return new Intl.NumberFormat('ru-RU').format(n) + ' лайков';
+}
+
 function formatDate(iso) {
   if (!iso) return '';
   return new Date(iso).toLocaleString('ru-RU', {
@@ -236,10 +240,147 @@ async function refreshWatchState(videoId) {
 function patchWatchMeta(detail) {
   const metaEl = document.getElementById('watch-meta');
   if (metaEl) {
-    const meta = [detail.channelTitle, formatViews(detail.viewCount), formatDate(detail.publishedAt)]
+    const meta = [
+      detail.channelTitle,
+      formatViews(detail.viewCount),
+      formatLikes(detail.likeCount),
+      formatDate(detail.publishedAt),
+    ]
       .filter(Boolean)
       .join(' · ');
     metaEl.textContent = meta;
+  }
+}
+
+async function mountWatchEngagement(detail) {
+  const section = document.querySelector('#watch-layout section');
+  if (!section || detail.status !== 'READY') {
+    return;
+  }
+  let box = document.getElementById('watch-engagement');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'watch-engagement';
+    box.className = 'watch-engagement';
+    box.innerHTML = `
+      <div class="like-row">
+        <button type="button" id="like-btn" class="btn-secondary like-btn">♡ Лайк</button>
+        <span id="like-count" class="muted"></span>
+      </div>
+      <section class="comments-section" aria-label="Комментарии">
+        <h2 class="comments-title">Комментарии</h2>
+        <ul id="comments-list" class="comments-list"></ul>
+        <form id="comment-form" class="comment-form" hidden>
+          <textarea id="comment-body" rows="3" maxlength="5000" placeholder="Написать комментарий…" required></textarea>
+          <button type="submit" class="btn-primary">Отправить</button>
+        </form>
+        <p id="comment-guest" class="muted" hidden>Войдите, чтобы комментировать</p>
+      </section>`;
+    section.appendChild(box);
+    document.getElementById('like-btn').addEventListener('click', () => toggleLike(detail.id));
+    const form = document.getElementById('comment-form');
+    form.addEventListener('submit', (ev) => submitComment(ev, detail.id));
+    if (getToken()) {
+      form.hidden = false;
+    } else {
+      document.getElementById('comment-guest').hidden = false;
+    }
+  }
+  await refreshLikeState(detail.id);
+  await loadComments(detail.id);
+}
+
+async function refreshLikeState(videoId) {
+  const countEl = document.getElementById('like-count');
+  const btn = document.getElementById('like-btn');
+  if (!countEl || !btn) return;
+  try {
+    const state = await api(`/videos/${videoId}/like`);
+    countEl.textContent = formatLikes(state.likeCount);
+    btn.classList.toggle('like-btn--active', state.liked);
+    btn.textContent = state.liked ? '♥ Лайкнуто' : '♡ Лайк';
+  } catch {
+    countEl.textContent = '';
+  }
+}
+
+async function toggleLike(videoId) {
+  if (!getToken()) {
+    openAuth();
+    return;
+  }
+  try {
+    const state = await api(`/videos/${videoId}/like`, { method: 'PUT' });
+    const btn = document.getElementById('like-btn');
+    const countEl = document.getElementById('like-count');
+    if (btn) {
+      btn.classList.toggle('like-btn--active', state.liked);
+      btn.textContent = state.liked ? '♥ Лайкнуто' : '♡ Лайк';
+    }
+    if (countEl) countEl.textContent = formatLikes(state.likeCount);
+    patchWatchMetaFromLike(state.likeCount);
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+function patchWatchMetaFromLike(likeCount) {
+  const metaEl = document.getElementById('watch-meta');
+  if (!metaEl) return;
+  const parts = metaEl.textContent.split(' · ');
+  const viewsIdx = parts.findIndex((p) => p.includes('просмотр'));
+  if (viewsIdx >= 0) {
+    const next = parts[viewsIdx + 1];
+    if (next && next.includes('лайк')) {
+      parts[viewsIdx + 1] = formatLikes(likeCount);
+    } else {
+      parts.splice(viewsIdx + 1, 0, formatLikes(likeCount));
+    }
+    metaEl.textContent = parts.join(' · ');
+  }
+}
+
+async function loadComments(videoId) {
+  const list = document.getElementById('comments-list');
+  if (!list) return;
+  try {
+    const page = await api(`/videos/${videoId}/comments?page=0&size=50`);
+    if (!page.items || page.items.length === 0) {
+      list.innerHTML = '<li class="muted">Пока нет комментариев</li>';
+      return;
+    }
+    list.replaceChildren();
+    for (const c of page.items) {
+      const li = document.createElement('li');
+      li.className = 'comment-item';
+      const head = document.createElement('div');
+      head.className = 'comment-head';
+      head.textContent = `${c.authorName} · ${formatDate(c.createdAt)}`;
+      const body = document.createElement('p');
+      body.className = 'comment-body';
+      body.textContent = c.body;
+      li.append(head, body);
+      list.appendChild(li);
+    }
+  } catch (e) {
+    list.innerHTML = `<li class="form-error">${escapeHtml(e.message)}</li>`;
+  }
+}
+
+async function submitComment(ev, videoId) {
+  ev.preventDefault();
+  const textarea = document.getElementById('comment-body');
+  const body = textarea.value.trim();
+  if (!body) return;
+  try {
+    await api(`/videos/${videoId}/comments`, {
+      method: 'POST',
+      body: JSON.stringify({ body }),
+    });
+    textarea.value = '';
+    await loadComments(videoId);
+  } catch (e) {
+    alert(e.message);
   }
 }
 
@@ -280,7 +421,12 @@ function renderPlayerArea(detail, playbackUrl, errorMessage) {
 }
 
 async function paintWatchPage(detail, options = { fullRender: true }) {
-  const meta = [detail.channelTitle, formatViews(detail.viewCount), formatDate(detail.publishedAt)]
+  const meta = [
+    detail.channelTitle,
+    formatViews(detail.viewCount),
+    formatLikes(detail.likeCount),
+    formatDate(detail.publishedAt),
+  ]
     .filter(Boolean)
     .join(' · ');
 
@@ -318,6 +464,7 @@ async function paintWatchPage(detail, options = { fullRender: true }) {
     if (banner) {
       banner.hidden = detail.status === 'READY';
     }
+    await mountWatchEngagement(detail);
     return;
   }
 
@@ -375,6 +522,9 @@ async function paintWatchPage(detail, options = { fullRender: true }) {
 
   layout.append(section, aside);
   appEl.appendChild(layout);
+  if (detail.status === 'READY') {
+    await mountWatchEngagement(detail);
+  }
 }
 
 function renderUpload() {

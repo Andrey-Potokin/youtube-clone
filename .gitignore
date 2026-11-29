@@ -27,6 +27,7 @@ frontend/dist/
 
 # Локальные данные и загрузки
 uploads/
+video/
 data/
 *.db
 
