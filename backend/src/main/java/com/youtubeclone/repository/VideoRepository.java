@@ -65,6 +65,19 @@ public interface VideoRepository extends JpaRepository<VideoEntity, UUID> {
 
     @Query("""
             SELECT v FROM VideoEntity v
+            WHERE v.status = 'READY'
+              AND v.visibility = 'PRIVATE'
+              AND v.deletedAt IS NULL
+              AND EXISTS (
+                  SELECT 1 FROM VideoAclEntity a
+                  WHERE a.videoId = v.id AND a.userId = :userId
+              )
+            ORDER BY v.publishedAt DESC
+            """)
+    Page<VideoEntity> findSharedWithUser(@Param("userId") UUID userId, Pageable pageable);
+
+    @Query("""
+            SELECT v FROM VideoEntity v
             WHERE v.id = :id AND v.deletedAt IS NULL
             """)
     Optional<VideoEntity> findActiveById(@Param("id") UUID id);

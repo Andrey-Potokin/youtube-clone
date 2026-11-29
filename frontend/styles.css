@@ -424,6 +424,23 @@ a {
   font-size: 0.85rem;
 }
 
+.section-title {
+  margin: 2rem 0 0.5rem;
+  font-size: 1.25rem;
+}
+
+.section-hint,
+.home-hint,
+.channel-videos-hint {
+  margin: 0.35rem 0 1rem;
+  font-size: 0.9rem;
+}
+
+.visibility-pill {
+  font-size: 0.8rem;
+  color: var(--accent);
+}
+
 .app-toast {
   position: fixed;
   left: 50%;

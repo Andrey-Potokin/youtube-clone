@@ -69,6 +69,16 @@ docker-compose. Стек заменён с Python + FastAPI на Java по со�
 | `POST/DELETE` | `/api/v1/playlists/{id}/items[/{videoId}]` | добавить / убрать видео (владелец) |
 | `GET/POST` | `/api/v1/videos/{id}/access` | список / выдать доступ по email (владелец, только `PRIVATE`) |
 | `DELETE` | `/api/v1/videos/{id}/access/{userId}` | отозвать доступ (владелец) |
+| `GET` | `/api/v1/me/channel` | JWT — свой канал |
+| `GET` | `/api/v1/me/videos/shared` | JWT — приватные ролики, доступные по ACL |
+
+**Видимость (как у YouTube + ACL из ТЗ):**
+
+| Значение | Лента / поиск | Кто смотрит |
+|----------|---------------|-------------|
+| `PUBLIC` | да | все |
+| `UNLISTED` (по ссылке) | нет | любой, у кого есть URL |
+| `PRIVATE` | нет | владелец в «Моём канале»; плюс пользователи из `video_acl` — блок «Доступные вам» на главной |
 
 Поток: инициация → загрузка MP4 в MinIO → `upload/complete` → worker (FFmpeg превью) → `status=READY` → лайк и комментарий на странице просмотра.
 Фронт: «Пожаловаться» на просмотре; пункт «Модерация» в шапке для `mod@` / `admin@`.

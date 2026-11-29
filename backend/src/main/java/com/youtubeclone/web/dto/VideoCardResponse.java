@@ -12,6 +12,7 @@ public record VideoCardResponse(
         String thumbnailUrl,
         long viewCount,
         Instant publishedAt,
-        String status
+        String status,
+        String visibility
 ) {
 }

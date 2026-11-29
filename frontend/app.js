@@ -15,6 +15,7 @@ const authSubmit = document.getElementById('auth-submit');
 const authCancel = document.getElementById('auth-cancel');
 const registerField = document.querySelector('.field-register');
 const navModeration = document.getElementById('nav-moderation');
+const navMyChannel = document.getElementById('nav-my-channel');
 const reportDialog = document.getElementById('report-dialog');
 const reportForm = document.getElementById('report-form');
 const reportReason = document.getElementById('report-reason');
@@ -72,6 +73,13 @@ function updateAuthButton() {
   const user = getUser();
   if (navModeration) {
     navModeration.hidden = !canModerate();
+  }
+  if (navMyChannel) {
+  navMyChannel.hidden = !user;
+  navMyChannel.onclick = (e) => {
+    e.preventDefault();
+    goMyChannel();
+  };
   }
   authBtn.replaceChildren();
   if (user) {
@@ -276,16 +284,62 @@ function renderVideoGrid(title, items, emptyHtml) {
   appEl.innerHTML = `<h1 class="page-title">${escapeHtml(title)}</h1><div class="video-grid">${items.map(renderCard).join('')}</div>`;
 }
 
+async function goMyChannel() {
+  if (!getToken()) {
+    openAuth();
+    return;
+  }
+  try {
+    const channel = await api('/me/channel');
+    location.hash = `#/channel/${channel.slug}`;
+  } catch (e) {
+    showToast(e.message, 'error');
+  }
+}
+
+function visibilityLabel(visibility) {
+  if (!visibility || visibility === 'PUBLIC') return '';
+  const labels = { PRIVATE: 'Приватное', UNLISTED: 'По ссылке' };
+  return labels[visibility] || visibility;
+}
+
 async function renderHome() {
   clearWatchPoll();
   appEl.innerHTML = '<p class="muted">Загрузка ленты…</p>';
   try {
     const feed = await api('/videos?page=0&size=24');
-    renderVideoGrid(
-      'Главная',
-      feed.items,
-      '<p class="empty-state">Пока нет видео. <a href="#/upload">Загрузите первое</a>.</p>'
+    const parts = [];
+    parts.push('<h1 class="page-title">Главная</h1>');
+    if (!feed.items || feed.items.length === 0) {
+      parts.push('<p class="empty-state">Публичных видео пока нет.</p>');
+    } else {
+      parts.push(`<div class="video-grid">${feed.items.map(renderCard).join('')}</div>`);
+    }
+    if (getToken()) {
+      try {
+        const shared = await api('/me/videos/shared?page=0&size=24');
+        if (shared.items && shared.items.length > 0) {
+          parts.push('<h2 class="section-title">Доступные вам</h2>');
+          parts.push(
+            '<p class="muted section-hint">Приватные ролики, к которым вам открыли доступ. Их нет в публичной ленте.</p>'
+          );
+          parts.push(`<div class="video-grid">${shared.items.map(renderCard).join('')}</div>`);
+        }
+      } catch {
+        /* игнорируем при истёкшей сессии */
+      }
+    }
+    parts.push(
+      '<p class="muted home-hint">Свои приватные и «по ссылке» ролики смотрите в <a href="#" id="home-my-channel">Моём канале</a>.</p>'
     );
+    appEl.innerHTML = parts.join('');
+    const link = document.getElementById('home-my-channel');
+    if (link) {
+      link.addEventListener('click', (e) => {
+        e.preventDefault();
+        goMyChannel();
+      });
+    }
   } catch (e) {
     appEl.innerHTML = `<h1 class="page-title">Главная</h1><p class="form-error">${escapeHtml(e.message)}</p>`;
   }
@@ -416,10 +470,19 @@ async function renderChannel(slug) {
     gridHost.id = 'channel-videos';
     appEl.appendChild(gridHost);
     if (!feed.items || feed.items.length === 0) {
-      gridHost.innerHTML = '<p class="empty-state">На канале пока нет публичных видео.</p>';
+      const emptyMsg = channel.owner
+        ? 'На канале пока нет готовых видео. <a href="#/upload">Загрузите</a> или дождитесь обработки.'
+        : 'На канале пока нет публичных видео.';
+      gridHost.innerHTML = `<p class="empty-state">${emptyMsg}</p>`;
     } else {
       gridHost.className = 'video-grid';
-      gridHost.innerHTML = feed.items.map(renderCard).join('');
+      if (channel.owner) {
+        gridHost.insertAdjacentHTML(
+          'beforebegin',
+          '<p class="muted channel-videos-hint">Вы видите все свои видео, включая приватные и «по ссылке».</p>'
+        );
+      }
+      gridHost.innerHTML = feed.items.map((v) => renderCard(v, channel.owner)).join('');
     }
     const subBtn = document.getElementById('channel-sub-btn');
     if (subBtn) {
@@ -536,13 +599,17 @@ async function toggleChannelSubscription(slug) {
   }
 }
 
-function renderCard(v) {
+function renderCard(v, showVisibility = false) {
   const thumb = v.thumbnailUrl
     ? `<img src="${escapeHtml(v.thumbnailUrl)}" alt="" loading="lazy">`
     : '<div class="thumb-placeholder">Нет превью</div>';
   const channelPart = v.channelSlug
     ? `<a href="#/channel/${escapeHtml(v.channelSlug)}" class="channel-link">${escapeHtml(v.channelTitle || '')}</a>`
     : escapeHtml(v.channelTitle || '');
+  const vis =
+    showVisibility && v.visibility && v.visibility !== 'PUBLIC'
+      ? ` · <span class="visibility-pill">${escapeHtml(visibilityLabel(v.visibility))}</span>`
+      : '';
   return `
     <article class="video-card">
       <a class="video-card-main" href="#/watch/${escapeHtml(v.id)}">
@@ -553,7 +620,7 @@ function renderCard(v) {
       </a>
       <p class="card-meta card-meta-footer">${channelPart} · ${escapeHtml(formatViews(v.viewCount))}${
     v.status && v.status !== 'READY' ? ` · <span class="status-pill">${escapeHtml(v.status)}</span>` : ''
-  }</p>
+  }${vis}</p>
     </article>`;
 }
 
@@ -1245,11 +1312,11 @@ function renderUpload() {
       <label class="field">
         <span>Видимость</span>
         <select name="visibility">
-          <option value="PUBLIC">Публичное</option>
-          <option value="UNLISTED">По ссылке</option>
-          <option value="PRIVATE">Приватное</option>
+          <option value="PUBLIC">Публичное — в ленте и поиске</option>
+          <option value="UNLISTED">По ссылке — не в ленте, но откроется у любого с URL</option>
+          <option value="PRIVATE">Приватное — только вы (и выбранные email) в «Моём канале»</option>
         </select>
-        <span class="field-hint muted">Для «Приватное» после загрузки на странице просмотра добавьте email пользователей.</span>
+        <span class="field-hint muted">«По ссылке» — как не в списке, но можно отправить ссылку. «Приватное» — выдаётся по email на странице просмотра.</span>
       </label>
       <label class="field">
         <span>Файл MP4</span>

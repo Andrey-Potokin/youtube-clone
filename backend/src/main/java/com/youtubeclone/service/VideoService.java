@@ -194,7 +194,8 @@ public class VideoService {
                 thumbnailUrl,
                 video.getViewCount(),
                 video.getPublishedAt(),
-                video.getStatus()
+                video.getStatus(),
+                video.getVisibility()
         );
     }
 
