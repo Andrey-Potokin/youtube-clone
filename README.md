@@ -64,6 +64,9 @@ docker-compose. Стек заменён с Python + FastAPI на Java по со�
 | `GET` | `/api/v1/moderation/reports` | очередь жалоб (MODERATOR, ADMIN) |
 | `PATCH` | `/api/v1/moderation/reports/{id}` | скрыть видео или отклонить жалобу |
 | `PATCH` | `/api/v1/moderation/comments/{id}` | скрыть комментарий |
+| `GET/POST` | `/api/v1/channels/{slug}/playlists` | список / создать (владелец) |
+| `GET` | `/api/v1/playlists/{id}` | плейлист с видео |
+| `POST/DELETE` | `/api/v1/playlists/{id}/items[/{videoId}]` | добавить / убрать видео (владелец) |
 
 Поток: инициация → загрузка MP4 в MinIO → `upload/complete` → worker (FFmpeg превью) → `status=READY` → лайк и комментарий на странице просмотра.
 Фронт: «Пожаловаться» на просмотре; пункт «Модерация» в шапке для `mod@` / `admin@`.

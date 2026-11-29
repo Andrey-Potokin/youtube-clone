@@ -179,6 +179,10 @@ function parseRoute() {
     return { name: 'channel', slug };
   }
   if (path === 'moderation') return { name: 'moderation' };
+  if (path.startsWith('playlist/')) {
+    const id = path.slice('playlist/'.length).split('/')[0];
+    return { name: 'playlist', id };
+  }
   return { name: 'home' };
 }
 
@@ -242,12 +246,60 @@ async function renderSearch(query) {
   }
 }
 
+async function renderPlaylist(playlistId) {
+  clearWatchPoll();
+  appEl.innerHTML = '<p class="muted">Загрузка плейлиста…</p>';
+  try {
+    const pl = await api(`/playlists/${playlistId}`);
+    const channelPart = pl.channelSlug
+      ? `<a href="#/channel/${escapeHtml(pl.channelSlug)}" class="channel-link">${escapeHtml(pl.channelTitle || '')}</a>`
+      : escapeHtml(pl.channelTitle || '');
+    let ownerTools = '';
+    if (pl.owner && getToken()) {
+      ownerTools =
+        '<p class="muted">Чтобы добавить видео, откройте своё видео и нажмите «В плейлист».</p>';
+    }
+    appEl.innerHTML = `
+      <header class="channel-header">
+        <h1 class="page-title">${escapeHtml(pl.title)}</h1>
+        <p class="card-meta">${channelPart} · ${escapeHtml(pl.visibility)}</p>
+        ${ownerTools}
+      </header>`;
+    const gridHost = document.createElement('div');
+    gridHost.id = 'playlist-videos';
+    appEl.appendChild(gridHost);
+    if (!pl.items || pl.items.length === 0) {
+      gridHost.innerHTML = '<p class="empty-state">Плейлист пуст.</p>';
+    } else {
+      gridHost.className = 'video-grid';
+      gridHost.innerHTML = pl.items.map(renderCard).join('');
+    }
+  } catch (e) {
+    appEl.innerHTML = `<p class="form-error">${escapeHtml(e.message)}</p><a href="#/">На главную</a>`;
+  }
+}
+
+async function createChannelPlaylist(slug, title) {
+  const trimmed = (title || '').trim();
+  if (!trimmed) return;
+  try {
+    await api(`/channels/${encodeURIComponent(slug)}/playlists`, {
+      method: 'POST',
+      body: JSON.stringify({ title: trimmed, visibility: 'PUBLIC' }),
+    });
+    await renderChannel(slug);
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
 async function renderChannel(slug) {
   clearWatchPoll();
   appEl.innerHTML = '<p class="muted">Загрузка канала…</p>';
   try {
     const channel = await api(`/channels/${encodeURIComponent(slug)}`);
     const feed = await api(`/channels/${encodeURIComponent(slug)}/videos?page=0&size=24`);
+    const playlists = await api(`/channels/${encodeURIComponent(slug)}/playlists`);
     const subs = channel.subscriberCount;
     const subLabel = new Intl.NumberFormat('ru-RU').format(subs) + ' подписчиков';
     let subscribeBtn = '';
@@ -263,6 +315,37 @@ async function renderChannel(slug) {
         ${channel.description ? `<p class="watch-desc">${escapeHtml(channel.description)}</p>` : ''}
         <div class="channel-actions">${subscribeBtn}</div>
       </header>`;
+    const playlistHost = document.createElement('section');
+    playlistHost.className = 'playlist-section';
+    playlistHost.innerHTML = '<h2 class="comments-title">Плейлисты</h2>';
+    if (channel.owner && getToken()) {
+      playlistHost.innerHTML += `
+        <form class="playlist-create-form" id="playlist-create-form">
+          <input type="text" name="title" placeholder="Название плейлиста" maxlength="200" required>
+          <button type="submit" class="btn-secondary">Создать</button>
+        </form>`;
+    }
+    if (!playlists || playlists.length === 0) {
+      playlistHost.innerHTML += '<p class="empty-state">Плейлистов пока нет.</p>';
+    } else {
+      playlistHost.innerHTML += `<ul class="playlist-list">${playlists
+        .map(
+          (p) =>
+            `<li><a href="#/playlist/${escapeHtml(p.id)}">${escapeHtml(p.title)}</a>
+            <span class="muted"> · ${escapeHtml(String(p.videoCount))} видео</span></li>`
+        )
+        .join('')}</ul>`;
+    }
+    appEl.appendChild(playlistHost);
+    const createForm = document.getElementById('playlist-create-form');
+    if (createForm) {
+      createForm.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const title = createForm.title.value;
+        createChannelPlaylist(slug, title);
+      });
+    }
+
     const gridHost = document.createElement('div');
     gridHost.id = 'channel-videos';
     appEl.appendChild(gridHost);
@@ -481,6 +564,47 @@ function updateReportButtonVisibility(detail) {
   reportBtn.disabled = !showReport;
 }
 
+async function refreshPlaylistAddUi(detail) {
+  const wrap = document.getElementById('playlist-add-wrap');
+  const select = document.getElementById('playlist-add-select');
+  const btn = document.getElementById('playlist-add-btn');
+  if (!wrap || !select || !btn) return;
+  if (!getToken() || !detail.owner || !detail.channelSlug) {
+    wrap.hidden = true;
+    return;
+  }
+  try {
+    const playlists = await api(`/channels/${encodeURIComponent(detail.channelSlug)}/playlists`);
+    select.replaceChildren();
+    if (!playlists.length) {
+      wrap.hidden = true;
+      return;
+    }
+    for (const p of playlists) {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = p.title;
+      select.appendChild(opt);
+    }
+    wrap.hidden = false;
+    btn.onclick = async () => {
+      const playlistId = select.value;
+      if (!playlistId) return;
+      try {
+        await api(`/playlists/${playlistId}/items`, {
+          method: 'POST',
+          body: JSON.stringify({ videoId: detail.id }),
+        });
+        alert('Добавлено в плейлист.');
+      } catch (e) {
+        alert(e.message);
+      }
+    };
+  } catch {
+    wrap.hidden = true;
+  }
+}
+
 function updateCommentFormVisibility() {
   const form = document.getElementById('comment-form');
   const guest = document.getElementById('comment-guest');
@@ -547,6 +671,10 @@ async function mountWatchEngagement(detail) {
         <button type="button" id="like-btn" class="btn-secondary like-btn">♡ Лайк</button>
         <span id="like-count" class="muted"></span>
         <button type="button" id="report-btn" class="btn-text report-btn">Пожаловаться</button>
+        <span id="playlist-add-wrap" class="playlist-add-wrap" hidden>
+          <select id="playlist-add-select" class="playlist-add-select" aria-label="Плейлист"></select>
+          <button type="button" id="playlist-add-btn" class="btn-text">В плейлист</button>
+        </span>
       </div>
       <section class="comments-section" aria-label="Комментарии">
         <h2 class="comments-title">Комментарии</h2>
@@ -561,6 +689,7 @@ async function mountWatchEngagement(detail) {
   }
   wireWatchEngagement(box, detail);
   await refreshLikeState(detail.id);
+  await refreshPlaylistAddUi(detail);
   await loadComments(detail.id);
 }
 
@@ -983,6 +1112,7 @@ function route() {
   else if (r.name === 'search') renderSearch(r.q);
   else if (r.name === 'channel') renderChannel(r.slug);
   else if (r.name === 'moderation') renderModeration();
+  else if (r.name === 'playlist') renderPlaylist(r.id);
 }
 
 function setAuthMode(mode) {
