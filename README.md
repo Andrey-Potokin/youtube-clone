@@ -55,6 +55,10 @@ docker-compose. Стек заменён с Python + FastAPI на Java по со�
 | `GET` | `/api/v1/videos/{id}/playback` | presigned GET, инкремент просмотров |
 | `GET/PUT` | `/api/v1/videos/{id}/like` | состояние / переключить лайк (JWT для PUT) |
 | `GET/POST` | `/api/v1/videos/{id}/comments` | список / новый комментарий (JWT для POST) |
+| `GET` | `/api/v1/videos/search?q=` | полнотекстовый поиск (PostgreSQL FTS) |
+| `GET` | `/api/v1/channels/{slug}` | канал, подписчики, подписка (если JWT) |
+| `GET/PUT` | `/api/v1/channels/{slug}/subscription` | состояние / подписка (JWT для PUT) |
+| `GET` | `/api/v1/channels/{slug}/videos` | видео канала |
 
 Поток: инициация → загрузка MP4 в MinIO → `upload/complete` → worker (FFmpeg превью) → `status=READY` → лайк и комментарий на странице просмотра.
 

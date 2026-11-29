@@ -144,14 +144,32 @@ function formatDate(iso) {
 
 function parseRoute() {
   const hash = location.hash || '#/';
-  const path = hash.replace(/^#\/?/, '');
+  const raw = hash.replace(/^#\/?/, '');
+  const [path, queryString] = raw.split('?');
+  const params = new URLSearchParams(queryString || '');
   if (!path) return { name: 'home' };
   if (path.startsWith('watch/')) {
     const id = path.slice('watch/'.length).split('/')[0];
     return { name: 'watch', id };
   }
   if (path === 'upload') return { name: 'upload' };
+  if (path === 'search') {
+    return { name: 'search', q: params.get('q') || '' };
+  }
+  if (path.startsWith('channel/')) {
+    const slug = decodeURIComponent(path.slice('channel/'.length).split('/')[0]);
+    return { name: 'channel', slug };
+  }
   return { name: 'home' };
+}
+
+function syncSearchInput() {
+  const input = document.getElementById('search-input');
+  if (!input) return;
+  const route = parseRoute();
+  if (route.name === 'search' && route.q) {
+    input.value = route.q;
+  }
 }
 
 function clearWatchPoll() {
@@ -161,37 +179,125 @@ function clearWatchPoll() {
   }
 }
 
+function renderVideoGrid(title, items, emptyHtml) {
+  if (!items || items.length === 0) {
+    appEl.innerHTML = `<h1 class="page-title">${escapeHtml(title)}</h1>${emptyHtml}`;
+    return;
+  }
+  appEl.innerHTML = `<h1 class="page-title">${escapeHtml(title)}</h1><div class="video-grid">${items.map(renderCard).join('')}</div>`;
+}
+
 async function renderHome() {
   clearWatchPoll();
   appEl.innerHTML = '<p class="muted">Загрузка ленты…</p>';
   try {
     const feed = await api('/videos?page=0&size=24');
-    if (!feed.items || feed.items.length === 0) {
-      appEl.innerHTML =
-        '<h1 class="page-title">Главная</h1><p class="empty-state">Пока нет видео. ' +
-        '<a href="#/upload">Загрузите первое</a>.</p>';
-      return;
-    }
-    const cards = feed.items.map(renderCard).join('');
-    appEl.innerHTML = `<h1 class="page-title">Главная</h1><div class="video-grid">${cards}</div>`;
+    renderVideoGrid(
+      'Главная',
+      feed.items,
+      '<p class="empty-state">Пока нет видео. <a href="#/upload">Загрузите первое</a>.</p>'
+    );
   } catch (e) {
     appEl.innerHTML = `<h1 class="page-title">Главная</h1><p class="form-error">${escapeHtml(e.message)}</p>`;
   }
 }
 
+async function renderSearch(query) {
+  clearWatchPoll();
+  const q = (query || '').trim();
+  if (q.length < 2) {
+    appEl.innerHTML =
+      '<h1 class="page-title">Поиск</h1><p class="empty-state">Введите минимум 2 символа в строке поиска.</p>';
+    return;
+  }
+  appEl.innerHTML = '<p class="muted">Поиск…</p>';
+  try {
+    const feed = await api(`/videos/search?q=${encodeURIComponent(q)}&page=0&size=24`);
+    renderVideoGrid(
+      `Результаты: «${q}»`,
+      feed.items,
+      '<p class="empty-state">Ничего не найдено.</p>'
+    );
+  } catch (e) {
+    appEl.innerHTML = `<h1 class="page-title">Поиск</h1><p class="form-error">${escapeHtml(e.message)}</p>`;
+  }
+}
+
+async function renderChannel(slug) {
+  clearWatchPoll();
+  appEl.innerHTML = '<p class="muted">Загрузка канала…</p>';
+  try {
+    const channel = await api(`/channels/${encodeURIComponent(slug)}`);
+    const feed = await api(`/channels/${encodeURIComponent(slug)}/videos?page=0&size=24`);
+    const subs = channel.subscriberCount;
+    const subLabel = new Intl.NumberFormat('ru-RU').format(subs) + ' подписчиков';
+    let subscribeBtn = '';
+    if (!channel.owner) {
+      subscribeBtn = channel.subscribed
+        ? '<button type="button" class="btn-secondary" id="channel-sub-btn">Отписаться</button>'
+        : '<button type="button" class="btn-primary" id="channel-sub-btn">Подписаться</button>';
+    }
+    appEl.innerHTML = `
+      <header class="channel-header">
+        <h1 class="page-title">${escapeHtml(channel.title)}</h1>
+        <p class="card-meta">${escapeHtml(channel.ownerDisplayName || '')} · ${escapeHtml(subLabel)}</p>
+        ${channel.description ? `<p class="watch-desc">${escapeHtml(channel.description)}</p>` : ''}
+        <div class="channel-actions">${subscribeBtn}</div>
+      </header>`;
+    const gridHost = document.createElement('div');
+    gridHost.id = 'channel-videos';
+    appEl.appendChild(gridHost);
+    if (!feed.items || feed.items.length === 0) {
+      gridHost.innerHTML = '<p class="empty-state">На канале пока нет публичных видео.</p>';
+    } else {
+      gridHost.className = 'video-grid';
+      gridHost.innerHTML = feed.items.map(renderCard).join('');
+    }
+    const subBtn = document.getElementById('channel-sub-btn');
+    if (subBtn) {
+      subBtn.addEventListener('click', () => toggleChannelSubscription(slug));
+    }
+  } catch (e) {
+    appEl.innerHTML = `<p class="form-error">${escapeHtml(e.message)}</p><a href="#/">На главную</a>`;
+  }
+}
+
+async function toggleChannelSubscription(slug) {
+  if (!getToken()) {
+    openAuth();
+    return;
+  }
+  try {
+    await api(`/channels/${encodeURIComponent(slug)}/subscription`, { method: 'PUT' });
+    await renderChannel(slug);
+  } catch (e) {
+    alert(e.message);
+  }
+}
+</think>
+
+
+Fixing the incomplete edit and completing frontend changes.
+<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>
+Read
+
 function renderCard(v) {
   const thumb = v.thumbnailUrl
     ? `<img src="${escapeHtml(v.thumbnailUrl)}" alt="" loading="lazy">`
     : '<div class="thumb-placeholder">Нет превью</div>';
-  const meta = [v.channelTitle, formatViews(v.viewCount)].filter(Boolean).join(' · ');
+  const channelPart = v.channelSlug
+    ? `<a href="#/channel/${escapeHtml(v.channelSlug)}" class="channel-link">${escapeHtml(v.channelTitle || '')}</a>`
+    : escapeHtml(v.channelTitle || '');
   return `
-    <a class="video-card" href="#/watch/${escapeHtml(v.id)}">
-      <div class="thumb-wrap">${thumb}</div>
-      <div class="card-body">
-        <h3 class="card-title">${escapeHtml(v.title)}</h3>
-        <p class="card-meta">${escapeHtml(meta)}</p>
-      </div>
-    </a>`;
+    <article class="video-card">
+      <a class="video-card-main" href="#/watch/${escapeHtml(v.id)}">
+        <div class="thumb-wrap">${thumb}</div>
+        <div class="card-body">
+          <h3 class="card-title">${escapeHtml(v.title)}</h3>
+        </div>
+      </a>
+      <p class="card-meta card-meta-footer">${channelPart} · ${escapeHtml(formatViews(v.viewCount))}</p>
+    </article>`;
 }
 
 function resetWatchPageState() {
@@ -517,7 +623,11 @@ async function paintWatchPage(detail, options = { fullRender: true }) {
   const aside = document.createElement('aside');
   aside.innerHTML = `
     <h2 class="page-title" style="font-size:1rem">О канале</h2>
-    <p class="card-meta">${escapeHtml(detail.channelTitle || '')}</p>
+    <p class="card-meta">${
+      detail.channelSlug
+        ? `<a href="#/channel/${escapeHtml(detail.channelSlug)}" class="channel-link">${escapeHtml(detail.channelTitle || '')}</a>`
+        : escapeHtml(detail.channelTitle || '')
+    }</p>
     ${thumb}`;
 
   layout.append(section, aside);
@@ -652,9 +762,12 @@ async function onUploadSubmit(ev) {
 
 function route() {
   const r = parseRoute();
+  syncSearchInput();
   if (r.name === 'home') renderHome();
   else if (r.name === 'watch') renderWatch(r.id);
   else if (r.name === 'upload') renderUpload();
+  else if (r.name === 'search') renderSearch(r.q);
+  else if (r.name === 'channel') renderChannel(r.slug);
 }
 
 function setAuthMode(mode) {
@@ -706,6 +819,16 @@ authForm.addEventListener('submit', async (ev) => {
     authSubmit.disabled = false;
   }
 });
+
+const searchForm = document.getElementById('search-form');
+if (searchForm) {
+  searchForm.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const q = document.getElementById('search-input').value.trim();
+    if (q.length < 2) return;
+    location.hash = `#/search?q=${encodeURIComponent(q)}`;
+  });
+}
 
 window.addEventListener('hashchange', route);
 updateAuthButton();

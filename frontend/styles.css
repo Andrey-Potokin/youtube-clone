@@ -130,7 +130,6 @@ a {
 }
 
 .video-card {
-  text-decoration: none;
   display: block;
   border-radius: var(--radius);
   overflow: hidden;
@@ -140,6 +139,35 @@ a {
 
 .video-card:hover {
   transform: translateY(-2px);
+}
+
+.video-card-main {
+  text-decoration: none;
+  color: inherit;
+  display: block;
+}
+
+.card-meta-footer {
+  padding: 0 0.85rem 0.85rem;
+  margin: 0;
+}
+
+.channel-link {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.channel-link:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.channel-header {
+  margin-bottom: 1.25rem;
+}
+
+.channel-actions {
+  margin-top: 0.75rem;
 }
 
 .thumb-wrap {

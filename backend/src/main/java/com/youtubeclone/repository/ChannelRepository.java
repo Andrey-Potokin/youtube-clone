@@ -10,5 +10,7 @@ public interface ChannelRepository extends JpaRepository<ChannelEntity, UUID> {
 
     Optional<ChannelEntity> findByUserId(UUID userId);
 
+    Optional<ChannelEntity> findBySlug(String slug);
+
     boolean existsBySlug(String slug);
 }

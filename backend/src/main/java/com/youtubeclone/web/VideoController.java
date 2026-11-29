@@ -52,6 +52,15 @@ public class VideoController {
         return videoService.listPublicFeed(page, size);
     }
 
+    @GetMapping("/search")
+    PagedResponse<VideoCardResponse> search(
+            @RequestParam("q") String query,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size
+    ) {
+        return videoService.searchPublic(query, page, size);
+    }
+
     @GetMapping("/{videoId}")
     VideoDetailResponse getVideo(@PathVariable UUID videoId) {
         return videoService.getVideo(videoId, SecurityUtils.currentUserId());

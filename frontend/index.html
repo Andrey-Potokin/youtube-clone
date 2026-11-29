@@ -9,8 +9,8 @@
 <body>
   <header class="header">
     <a class="logo" href="#/">YouTube Clone</a>
-    <form class="search-form" role="search" aria-label="Поиск" onsubmit="return false">
-      <input type="search" placeholder="Поиск (скоро)" disabled aria-disabled="true">
+    <form class="search-form" id="search-form" role="search" aria-label="Поиск">
+      <input type="search" id="search-input" placeholder="Поиск видео" minlength="2" autocomplete="off">
     </form>
     <nav class="nav">
       <a href="#/upload" class="nav-link" id="nav-upload">Загрузить</a>

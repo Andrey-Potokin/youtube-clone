@@ -115,6 +115,22 @@ public class VideoService {
     }
 
     @Transactional(readOnly = true)
+    public PagedResponse<VideoCardResponse> searchPublic(String query, int page, int size) {
+        String q = query != null ? query.trim() : "";
+        if (q.length() < 2) {
+            throw new ServiceException(HttpStatus.BAD_REQUEST, "Запрос — минимум 2 символа");
+        }
+        int safeSize = Math.min(Math.max(size, 1), 50);
+        try {
+            Page<VideoEntity> videos = videoRepository.searchPublic(q, PageRequest.of(page, safeSize));
+            var items = videos.getContent().stream().map(this::toCard).toList();
+            return new PagedResponse<>(items, page, safeSize, videos.getTotalElements(), videos.getTotalPages());
+        } catch (Exception e) {
+            throw new ServiceException(HttpStatus.BAD_REQUEST, "Некорректный поисковый запрос");
+        }
+    }
+
+    @Transactional(readOnly = true)
     public PagedResponse<VideoCardResponse> listPublicFeed(int page, int size) {
         int safeSize = Math.min(Math.max(size, 1), 50);
         Page<VideoEntity> videos = videoRepository.findPublicFeed(PageRequest.of(page, safeSize));
@@ -154,7 +170,7 @@ public class VideoService {
                 .orElseThrow(() -> new ServiceException(HttpStatus.NOT_FOUND, "Видео не найдено"));
     }
 
-    private VideoCardResponse toCard(VideoEntity video) {
+    public VideoCardResponse toCard(VideoEntity video) {
         ChannelEntity channel = channelRepository.findById(video.getChannelId()).orElse(null);
         String thumbnailUrl = video.getThumbnailKey() != null
                 ? objectStorageService.presignedGetUrl(video.getThumbnailKey())

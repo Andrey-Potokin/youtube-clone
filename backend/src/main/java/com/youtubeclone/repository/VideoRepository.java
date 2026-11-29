@@ -22,6 +22,47 @@ public interface VideoRepository extends JpaRepository<VideoEntity, UUID> {
             """)
     Page<VideoEntity> findPublicFeed(Pageable pageable);
 
+    @Query(
+            value = """
+                    SELECT v.* FROM videos v
+                    WHERE v.status = 'READY'
+                      AND v.visibility = 'PUBLIC'
+                      AND v.deleted_at IS NULL
+                      AND to_tsvector('russian', v.title || ' ' || coalesce(v.description, ''))
+                          @@ plainto_tsquery('russian', :query)
+                    ORDER BY v.published_at DESC
+                    """,
+            countQuery = """
+                    SELECT count(*) FROM videos v
+                    WHERE v.status = 'READY'
+                      AND v.visibility = 'PUBLIC'
+                      AND v.deleted_at IS NULL
+                      AND to_tsvector('russian', v.title || ' ' || coalesce(v.description, ''))
+                          @@ plainto_tsquery('russian', :query)
+                    """,
+            nativeQuery = true
+    )
+    Page<VideoEntity> searchPublic(@Param("query") String query, Pageable pageable);
+
+    @Query("""
+            SELECT v FROM VideoEntity v
+            WHERE v.channelId = :channelId
+              AND v.status = 'READY'
+              AND v.visibility = 'PUBLIC'
+              AND v.deletedAt IS NULL
+            ORDER BY v.publishedAt DESC
+            """)
+    Page<VideoEntity> findPublicChannelVideos(@Param("channelId") UUID channelId, Pageable pageable);
+
+    @Query("""
+            SELECT v FROM VideoEntity v
+            WHERE v.channelId = :channelId
+              AND v.status = 'READY'
+              AND v.deletedAt IS NULL
+            ORDER BY v.publishedAt DESC
+            """)
+    Page<VideoEntity> findOwnerChannelVideos(@Param("channelId") UUID channelId, Pageable pageable);
+
     @Query("""
             SELECT v FROM VideoEntity v
             WHERE v.id = :id AND v.deletedAt IS NULL
