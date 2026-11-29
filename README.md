@@ -110,3 +110,9 @@ git clone <repository-url> youtube-clone && cd youtube-clone && ./infra/deploy.s
 ```bash
 docker build -t youtube-clone-api ./backend
 ```
+
+Интеграционные тесты (JUnit + Testcontainers PostgreSQL, нужен Docker):
+
+```bash
+cd backend && ./mvnw -q verify
+```
