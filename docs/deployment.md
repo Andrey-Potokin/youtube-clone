@@ -271,7 +271,7 @@ seed создаёт:
 |----------|----------|
 | Пользователи | `demo@example.com` (USER), `mod@example.com` (MODERATOR), `admin@example.com` (ADMIN) — общий пароль из `DEMO_USER_PASSWORD` в `.env` |
 | Канал | привязан к demo |
-| Видео | 1–2 записи `READY` + маленький sample `.mp4` и превью в MinIO |
+| Видео | 2 записи `READY` (фиксированные UUID) + sample `.mp4` и JPEG-превью из `classpath:seed/` в MinIO |
 
 Пользователь может также пройти полный сценарий регистрации нового аккаунта.
 

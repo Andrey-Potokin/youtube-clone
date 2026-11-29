@@ -27,9 +27,14 @@ import java.util.Set;
 public class DemoSeedService {
 
     @Bean
-    CommandLineRunner runSeed(DemoUserSeeder seeder, ConfigurableApplicationContext context) {
+    CommandLineRunner runSeed(
+            DemoUserSeeder userSeeder,
+            DemoVideoSeeder videoSeeder,
+            ConfigurableApplicationContext context
+    ) {
         return args -> {
-            seeder.seed();
+            userSeeder.seed();
+            videoSeeder.seed();
             System.exit(SpringApplication.exit(context, () -> 0));
         };
     }

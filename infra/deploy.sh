@@ -136,7 +136,7 @@ main() {
   log "Готово. Откройте http://127.0.0.1:${port}/"
   log "Swagger: http://127.0.0.1:${port}/swagger-ui.html"
   if [[ -n "${DEMO_USER_PASSWORD:-}" ]]; then
-    log "Demo: demo@ / mod@ / admin@ example.com — пароль из DEMO_USER_PASSWORD в .env"
+    log "Demo: demo@ / mod@ / admin@ example.com — пароль из DEMO_USER_PASSWORD; на главной 2 готовых видео"
   fi
 }
 

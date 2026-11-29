@@ -75,6 +75,8 @@ docker-compose. Стек заменён с Python + FastAPI на Java по со�
 Фронт (`frontend/`): главная с лентой, просмотр с плеером, загрузка MP4 с прогресс-баром, вход/регистрация.
 Для presigned URL из браузера задайте `MINIO_PUBLIC_ENDPOINT` (по умолчанию `http://localhost:9000`) и порт `MINIO_HTTP_PORT`.
 
+После деплоя с `SEED_DEMO_DATA=true` на главной появляются **2 демо-ролика** канала `demo@` (вход не обязателен для просмотра).
+
 Детали, healthchecks и seed: [docs/deployment.md](docs/deployment.md).
 
 ## Команда запуска (Ubuntu)

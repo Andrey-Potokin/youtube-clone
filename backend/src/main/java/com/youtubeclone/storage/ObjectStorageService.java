@@ -113,6 +113,17 @@ public class ObjectStorageService {
         );
     }
 
+    public void uploadBytes(String objectKey, byte[] data, String contentType) {
+        s3Client.putObject(
+                PutObjectRequest.builder()
+                        .bucket(bucket)
+                        .key(objectKey)
+                        .contentType(contentType)
+                        .build(),
+                RequestBody.fromBytes(data)
+        );
+    }
+
     public static String videoObjectKey(UUID videoId) {
         return "videos/" + videoId + "/source.mp4";
     }
