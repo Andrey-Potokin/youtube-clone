@@ -14,7 +14,7 @@
 | CPU | 2 vCPU |
 | RAM | 4 GB (FFmpeg в worker) |
 | Диск | 20 GB + объём видео |
-| Сеть | входящий TCP **80** (и **443** при настройке TLS) |
+| Сеть | входящий TCP **80** (достаточно для проверки тестового) |
 
 На хосте должны быть установлены:
 
@@ -98,10 +98,10 @@ cd youtube-clone
 curl -fsSL https://raw.githubusercontent.com/<org>/<repo>/main/infra/deploy.sh | bash
 ```
 
-(Уточнить URL в README после появления remote.)
+Для сдачи тестового используется ZIP; шаги — в [README.md](../README.md) (раздел «Сдача тестового»).
 
 Сайт: `http://<ip-хоста>/`  
-Swagger (если включён в prod): `http://<ip-хоста>/swagger-ui.html`
+Swagger: `http://<ip-хоста>/swagger-ui.html`
 
 ## Поведение `deploy.sh` (спецификация)
 
@@ -119,7 +119,7 @@ Swagger (если включён в prod): `http://<ip-хоста>/swagger-ui.ht
 6. **Seed (опционально):** если `SEED_DEMO_DATA=true`:
    - профиль Spring `seed` или `docker compose run --rm api java -jar ... --spring.profiles.active=seed`;
    - учётные записи demo/mod/admin (пароли вывести один раз в лог deploy или задать в `.env`).
-7. **Итог:** вывести URL, напоминание сменить пароли demo в проде.
+7. **Итог:** вывести URL и напомнить про `DEMO_USER_PASSWORD` в `.env` для учёток demo.
 
 ## docker-compose
 
@@ -290,17 +290,9 @@ seed создаёт:
 | 502 от nginx | API ещё не поднялся; подождать healthcheck |
 | Не входят `mod@` / `admin@` | Seed при деплое мог упасть (в логах deploy — «Seed не выполнен»). После `./infra/deploy.sh` или вручную: `docker compose -f infra/docker-compose.yml --env-file .env run --rm -e SPRING_PROFILES_ACTIVE=seed,prod -e DEMO_USER_PASSWORD=… api`. Пароль — только `DEMO_USER_PASSWORD`, не пароль от вашей регистрации |
 
-## TLS (опционально, post-MVP)
+## Чеклист перед сдачей тестового
 
-На Ubuntu перед nginx ставится **certbot** + отдельный compose override
-`docker-compose.prod.tls.yml` или системный nginx — вне scope первой итерации;
-`APP_PUBLIC_URL` переключается на `https://...`.
-
-## Чеклист перед первым прод-подобным деплоем
-
-- [ ] `.env` не в git
-- [ ] Сменены demo-пароли или отключён `SEED_DEMO_DATA`
-- [ ] `JWT_SECRET` и пароли БД/MinIO уникальны
-- [ ] Firewall: открыт только 80/443
-- [ ] `mvn verify` прошёл
-- [ ] Бэкап-расписание для `postgres_data` и `minio_data`
+- [ ] `.env` не попадает в ZIP и не в git
+- [ ] В архиве есть `.env.example`, исходники и `infra/deploy.sh`
+- [ ] `cd backend && ./mvnw verify` прошёл
+- [ ] На чистой Ubuntu (или локально) `./infra/deploy.sh` поднимает стек и demo-ролики на главной

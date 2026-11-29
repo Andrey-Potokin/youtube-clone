@@ -192,7 +192,7 @@ sequenceDiagram
 3. **Завершение:** `POST /api/v1/videos/{id}/upload/complete` — HEAD в MinIO,
    проверка размера/MIME, статус `PROCESSING`, insert `media_jobs` (тип `THUMBNAIL`).
 4. **Альтернатива (малые файлы):** multipart через API с лимитом в Spring и nginx
-   `client_max_body_size` — для тестов; в прод-подобном режиме предпочтителен presigned PUT.
+   `client_max_body_size` — для малых файлов; в compose основной путь — presigned PUT.
 
 Метаданные (название, описание, visibility) — в PostgreSQL; байты — только в MinIO.
 См. [db_schema.md](db_schema.md).
@@ -242,8 +242,7 @@ flowchart LR
   создание `users`, канала `channels`, роль `USER`.
 - **Пароли:** BCrypt (strength 10+).
 - **Access token:** JWT в заголовке `Authorization: Bearer`.
-- **Refresh token:** случайная строка, hash в `refresh_tokens`, cookie `Secure` + `SameSite=Lax`
-  при HTTPS.
+- **Refresh token:** случайная строка, hash в `refresh_tokens`, cookie `HttpOnly` + `SameSite=Lax`.
 - **Авторизация:** `@PreAuthorize("hasRole('MODERATOR')")` на модерации;
   для видео — сервис `VideoAccessService` (владелец канала, ACL, PUBLIC/UNLISTED).
 

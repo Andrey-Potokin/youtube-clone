@@ -93,12 +93,26 @@ docker-compose. Стек заменён с Python + FastAPI на Java по со�
 
 Детали, healthchecks и seed: [docs/deployment.md](docs/deployment.md).
 
-## Команда запуска (Ubuntu)
+## Сдача тестового (ZIP)
 
-Одна команда на чистой Ubuntu (нужны Docker и Compose v2):
+Проект сдаётся **архивом**, без обязательного git remote. Перед упаковкой проверьте:
+
+- в архиве нет `.env`, `target/`, `.idea/`, `node_modules/`;
+- есть `.env.example` и исходники `backend/`, `frontend/`, `infra/`, `docs/`;
+- на проверяющей машине: распаковать → `cp .env.example .env` (или сгенерирует `deploy.sh`) → `./infra/deploy.sh`.
+
+Пример сборки архива из корня репозитория (macOS/Linux):
 
 ```bash
-git clone <repository-url> youtube-clone && cd youtube-clone && ./infra/deploy.sh
+zip -r youtube-clone.zip . -x '*.git/*' -x '*/target/*' -x '*/.env' -x '*/node_modules/*' -x '*/.idea/*'
+```
+
+## Команда запуска (Ubuntu)
+
+На чистой Ubuntu (Docker и Compose v2): распаковать архив или клонировать репозиторий, затем:
+
+```bash
+cd youtube-clone && ./infra/deploy.sh
 ```
 
 Переменные окружения — шаблон [.env.example](.env.example). Скрипт `deploy.sh`
