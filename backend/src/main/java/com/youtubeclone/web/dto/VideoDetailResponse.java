@@ -15,6 +15,7 @@ public record VideoDetailResponse(
         String thumbnailUrl,
         long viewCount,
         long likeCount,
-        Instant publishedAt
+        Instant publishedAt,
+        boolean owner
 ) {
 }

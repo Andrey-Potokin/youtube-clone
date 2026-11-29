@@ -111,7 +111,8 @@ public class VideoService {
         job.setStatus("PENDING");
         mediaJobRepository.save(job);
 
-        return toDetail(video, channelRepository.findById(video.getChannelId()).orElseThrow());
+        ChannelEntity channel = channelRepository.findById(video.getChannelId()).orElseThrow();
+        return toDetail(video, channel, Optional.of(userId));
     }
 
     @Transactional(readOnly = true)
@@ -146,7 +147,7 @@ public class VideoService {
         videoAccessService.requireView(video, viewerId);
         ChannelEntity channel = channelRepository.findById(video.getChannelId())
                 .orElseThrow(() -> new ServiceException(HttpStatus.NOT_FOUND, "Канал не найден"));
-        return toDetail(video, channel);
+        return toDetail(video, channel, viewerId);
     }
 
     @Transactional(readOnly = true)
@@ -197,10 +198,11 @@ public class VideoService {
         );
     }
 
-    private VideoDetailResponse toDetail(VideoEntity video, ChannelEntity channel) {
+    private VideoDetailResponse toDetail(VideoEntity video, ChannelEntity channel, Optional<UUID> viewerId) {
         String thumbnailUrl = video.getThumbnailKey() != null
                 ? objectStorageService.presignedGetUrl(video.getThumbnailKey())
                 : null;
+        boolean owner = viewerId.map(id -> videoAccessService.isOwner(video, id)).orElse(false);
         return new VideoDetailResponse(
                 video.getId(),
                 video.getTitle(),
@@ -213,7 +215,8 @@ public class VideoService {
                 thumbnailUrl,
                 video.getViewCount(),
                 video.getLikeCount(),
-                video.getPublishedAt()
+                video.getPublishedAt(),
+                owner
         );
     }
 

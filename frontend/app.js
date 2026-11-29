@@ -15,6 +15,12 @@ const authSubmit = document.getElementById('auth-submit');
 const authCancel = document.getElementById('auth-cancel');
 const registerField = document.querySelector('.field-register');
 const navModeration = document.getElementById('nav-moderation');
+const reportDialog = document.getElementById('report-dialog');
+const reportForm = document.getElementById('report-form');
+const reportReason = document.getElementById('report-reason');
+const reportError = document.getElementById('report-error');
+const reportCancel = document.getElementById('report-cancel');
+const reportSubmit = document.getElementById('report-submit');
 
 let authMode = 'login';
 let watchPollTimer = null;
@@ -341,24 +347,18 @@ async function resolveReport(reportId, action) {
   }
 }
 
-async function submitVideoReport(videoId) {
+let reportTargetVideoId = null;
+
+function openReportDialog(videoId) {
   if (!getToken()) {
     openAuth();
     return;
   }
-  const reason = window.prompt('Опишите причину жалобы (обязательно):');
-  if (!reason || !reason.trim()) {
-    return;
-  }
-  try {
-    await api(`/videos/${videoId}/reports`, {
-      method: 'POST',
-      body: JSON.stringify({ reason: reason.trim() }),
-    });
-    alert('Жалоба отправлена.');
-  } catch (e) {
-    alert(e.message);
-  }
+  reportTargetVideoId = videoId;
+  reportReason.value = '';
+  reportError.hidden = true;
+  reportSubmit.disabled = false;
+  reportDialog.showModal();
 }
 
 async function hideComment(commentId, videoId) {
@@ -473,16 +473,75 @@ function patchWatchMeta(detail) {
   }
 }
 
+function updateReportButtonVisibility(detail) {
+  const reportBtn = document.getElementById('report-btn');
+  if (!reportBtn) return;
+  const showReport = Boolean(getToken()) && detail.owner !== true;
+  reportBtn.hidden = !showReport;
+  reportBtn.disabled = !showReport;
+}
+
+function updateCommentFormVisibility() {
+  const form = document.getElementById('comment-form');
+  const guest = document.getElementById('comment-guest');
+  if (!form || !guest) return;
+  if (getToken()) {
+    form.hidden = false;
+    guest.hidden = true;
+  } else {
+    form.hidden = true;
+    guest.hidden = false;
+  }
+}
+
+function ensureWatchEngagementDelegation(box) {
+  if (box.dataset.delegate === '1') {
+    return;
+  }
+  box.dataset.delegate = '1';
+  box.addEventListener('click', (e) => {
+    const videoId = box.dataset.videoId;
+    if (!videoId) return;
+    if (e.target.closest('#like-btn')) {
+      toggleLike(videoId);
+      return;
+    }
+    if (e.target.closest('#report-btn')) {
+      e.preventDefault();
+      openReportDialog(videoId);
+    }
+  });
+  const form = box.querySelector('#comment-form');
+  if (form) {
+    form.addEventListener('submit', (ev) => {
+      const id = box.dataset.videoId;
+      if (id) submitComment(ev, id);
+    });
+  }
+}
+
+function wireWatchEngagement(box, detail) {
+  box.dataset.videoId = detail.id;
+  updateReportButtonVisibility(detail);
+  updateCommentFormVisibility();
+  ensureWatchEngagementDelegation(box);
+}
+
 async function mountWatchEngagement(detail) {
   const section = document.querySelector('#watch-layout section');
   if (!section || detail.status !== 'READY') {
     return;
   }
   let box = document.getElementById('watch-engagement');
+  if (box && box.dataset.videoId !== detail.id) {
+    box.remove();
+    box = null;
+  }
   if (!box) {
     box = document.createElement('div');
     box.id = 'watch-engagement';
     box.className = 'watch-engagement';
+    box.dataset.videoId = detail.id;
     box.innerHTML = `
       <div class="like-row">
         <button type="button" id="like-btn" class="btn-secondary like-btn">♡ Лайк</button>
@@ -499,16 +558,8 @@ async function mountWatchEngagement(detail) {
         <p id="comment-guest" class="muted" hidden>Войдите, чтобы комментировать</p>
       </section>`;
     section.appendChild(box);
-    document.getElementById('like-btn').addEventListener('click', () => toggleLike(detail.id));
-    document.getElementById('report-btn').addEventListener('click', () => submitVideoReport(detail.id));
-    const form = document.getElementById('comment-form');
-    form.addEventListener('submit', (ev) => submitComment(ev, detail.id));
-    if (getToken()) {
-      form.hidden = false;
-    } else {
-      document.getElementById('comment-guest').hidden = false;
-    }
   }
+  wireWatchEngagement(box, detail);
   await refreshLikeState(detail.id);
   await loadComments(detail.id);
 }
@@ -616,7 +667,9 @@ async function submitComment(ev, videoId) {
 }
 
 function viewRecordedStorageKey(videoId) {
-  return `${VIEW_RECORDED_PREFIX}${videoId}`;
+  const user = getUser();
+  const scope = user?.userId || 'anon';
+  return `${VIEW_RECORDED_PREFIX}${scope}:${videoId}`;
 }
 
 function attachViewOnPlay(videoEl, videoId) {
@@ -730,6 +783,9 @@ async function paintWatchPage(detail, options = { fullRender: true }) {
     if (banner && detail.status !== 'READY') {
       banner.textContent = `Статус: ${detail.status}. Обновляем автоматически.`;
     }
+    if (detail.status === 'READY') {
+      await mountWatchEngagement(detail);
+    }
     return;
   }
 
@@ -789,6 +845,9 @@ async function paintWatchPage(detail, options = { fullRender: true }) {
   appEl.appendChild(layout);
   if (detail.status === 'READY') {
     await mountWatchEngagement(detail);
+  } else {
+    const stale = document.getElementById('watch-engagement');
+    if (stale) stale.remove();
   }
 }
 
@@ -950,6 +1009,39 @@ authBtn.addEventListener('click', () => {
 });
 
 authCancel.addEventListener('click', () => authDialog.close());
+
+if (reportCancel) {
+  reportCancel.addEventListener('click', () => reportDialog.close());
+}
+
+if (reportForm) {
+  reportForm.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    reportError.hidden = true;
+    const videoId = reportTargetVideoId;
+    const reason = reportReason.value.trim();
+    if (!videoId || !reason) {
+      reportError.textContent = 'Укажите причину жалобы';
+      reportError.hidden = false;
+      return;
+    }
+    reportSubmit.disabled = true;
+    try {
+      await api(`/videos/${videoId}/reports`, {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      });
+      reportDialog.close();
+      reportTargetVideoId = null;
+      alert('Жалоба отправлена.');
+    } catch (e) {
+      reportError.textContent = e.message;
+      reportError.hidden = false;
+    } finally {
+      reportSubmit.disabled = false;
+    }
+  });
+}
 
 authForm.addEventListener('submit', async (ev) => {
   ev.preventDefault();

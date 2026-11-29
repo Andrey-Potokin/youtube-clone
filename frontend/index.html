@@ -49,6 +49,21 @@
     </form>
   </dialog>
 
+  <dialog id="report-dialog" class="auth-dialog">
+    <form id="report-form" class="auth-form">
+      <h2>Жалоба на видео</h2>
+      <label class="field">
+        <span>Причина</span>
+        <textarea id="report-reason" rows="4" maxlength="5000" required placeholder="Опишите, что не так с видео"></textarea>
+      </label>
+      <p id="report-error" class="form-error" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn-text" id="report-cancel">Отмена</button>
+        <button type="submit" class="btn-primary" id="report-submit">Отправить</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="app.js"></script>
 </body>
 </html>
