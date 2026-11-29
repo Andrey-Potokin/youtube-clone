@@ -16,6 +16,7 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -75,7 +76,7 @@ public class ThumbnailJobScheduler {
                 WHERE j.id = picked.id
                 RETURNING j.id, j.video_id, j.attempts, j.max_attempts
                 """;
-        Instant now = Instant.now();
+        Timestamp now = ts(Instant.now());
         List<ClaimedJob> rows = jdbcTemplate.query(
                 sql,
                 (rs, rowNum) -> new ClaimedJob(
@@ -144,8 +145,8 @@ public class ThumbnailJobScheduler {
                         SET status = 'COMPLETED', finished_at = ?, updated_at = ?
                         WHERE id = ?
                         """,
-                Instant.now(),
-                Instant.now(),
+                ts(Instant.now()),
+                ts(Instant.now()),
                 jobId
         );
     }
@@ -166,8 +167,8 @@ public class ThumbnailJobScheduler {
                             """,
                     nextAttempts,
                     message,
-                    Instant.now(),
-                    Instant.now(),
+                    ts(Instant.now()),
+                    ts(Instant.now()),
                     job.id()
             );
             videoService.markFailedFromWorker(job.videoId(), message);
@@ -184,9 +185,13 @@ public class ThumbnailJobScheduler {
                         """,
                 nextAttempts,
                 message,
-                Instant.now(),
+                ts(Instant.now()),
                 job.id()
         );
+    }
+
+    private static Timestamp ts(Instant instant) {
+        return Timestamp.from(instant);
     }
 
     private static void deleteRecursively(Path dir) {

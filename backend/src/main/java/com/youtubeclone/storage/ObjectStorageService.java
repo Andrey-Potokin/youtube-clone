@@ -63,11 +63,13 @@ public class ObjectStorageService {
         }
     }
 
-    public String presignedPutUrl(String objectKey, String contentType) {
+    public String presignedPutUrl(String objectKey, String contentTypeHint) {
+        // contentTypeHint валидируется в VideoService; метаданные объекта — заголовок PUT клиента.
+        // Content-Type не включаем в подпись: браузер должен совпасть с заголовком PUT,
+        // иначе MinIO отвечает 403 (часто application/octet-stream у файлов .mp4).
         PutObjectRequest putRequest = PutObjectRequest.builder()
                 .bucket(bucket)
                 .key(objectKey)
-                .contentType(contentType)
                 .build();
         PutObjectPresignRequest presignRequest = PutObjectPresignRequest.builder()
                 .putObjectRequest(putRequest)

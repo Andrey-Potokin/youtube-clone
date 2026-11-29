@@ -16,6 +16,9 @@ const registerField = document.querySelector('.field-register');
 
 let authMode = 'login';
 let watchPollTimer = null;
+let watchPollInFlight = false;
+/** Снимок последнего состояния страницы просмотра (без повторного playback). */
+let watchPageState = { videoId: null, status: null, playbackUrl: null };
 
 function getToken() {
   return sessionStorage.getItem(AUTH_KEY);
@@ -187,12 +190,17 @@ function renderCard(v) {
     </a>`;
 }
 
+function resetWatchPageState() {
+  watchPageState = { videoId: null, status: null, playbackUrl: null };
+}
+
 async function renderWatch(videoId) {
   clearWatchPoll();
+  resetWatchPageState();
   appEl.innerHTML = '<p class="muted">Загрузка…</p>';
   try {
     const detail = await api(`/videos/${videoId}`);
-    await paintWatchPage(detail);
+    await paintWatchPage(detail, { fullRender: true });
     if (detail.status === 'PROCESSING' || detail.status === 'UPLOADING') {
       watchPollTimer = setInterval(() => refreshWatchState(videoId), 4000);
     }
@@ -202,61 +210,171 @@ async function renderWatch(videoId) {
 }
 
 async function refreshWatchState(videoId) {
+  if (watchPollInFlight) {
+    return;
+  }
+  watchPollInFlight = true;
   try {
     const detail = await api(`/videos/${videoId}`);
-    await paintWatchPage(detail);
+    const sameStatus =
+      watchPageState.videoId === detail.id && watchPageState.status === detail.status;
+    if (sameStatus && (detail.status === 'PROCESSING' || detail.status === 'UPLOADING')) {
+      patchWatchMeta(detail);
+      return;
+    }
+    await paintWatchPage(detail, { fullRender: detail.status === 'READY' || !sameStatus });
     if (detail.status === 'READY') {
       clearWatchPoll();
     }
   } catch {
     /* ignore poll errors */
+  } finally {
+    watchPollInFlight = false;
   }
 }
 
-async function paintWatchPage(detail) {
+function patchWatchMeta(detail) {
+  const metaEl = document.getElementById('watch-meta');
+  if (metaEl) {
+    const meta = [detail.channelTitle, formatViews(detail.viewCount), formatDate(detail.publishedAt)]
+      .filter(Boolean)
+      .join(' · ');
+    metaEl.textContent = meta;
+  }
+}
+
+function renderPlayerArea(detail, playbackUrl, errorMessage) {
+  const wrap = document.createElement('div');
+  wrap.className = 'player-wrap';
+  wrap.id = 'watch-player-wrap';
+  if (detail.status === 'READY' && playbackUrl) {
+    const video = document.createElement('video');
+    video.controls = true;
+    video.playsInline = true;
+    video.preload = 'metadata';
+    video.src = playbackUrl;
+    wrap.appendChild(video);
+  } else if (detail.status === 'READY' && errorMessage) {
+    const p = document.createElement('p');
+    p.className = 'form-error';
+    p.textContent = errorMessage;
+    wrap.appendChild(p);
+  } else if (detail.status === 'PROCESSING' || detail.status === 'UPLOADING') {
+    const p = document.createElement('p');
+    p.className = 'thumb-placeholder';
+    p.id = 'watch-processing-msg';
+    p.textContent = 'Видео обрабатывается…';
+    wrap.appendChild(p);
+  } else if (detail.status === 'FAILED') {
+    const p = document.createElement('p');
+    p.className = 'form-error';
+    p.textContent = 'Обработка не удалась';
+    wrap.appendChild(p);
+  } else {
+    const p = document.createElement('p');
+    p.className = 'status-banner';
+    p.textContent = `Статус: ${detail.status}`;
+    wrap.appendChild(p);
+  }
+  return wrap;
+}
+
+async function paintWatchPage(detail, options = { fullRender: true }) {
   const meta = [detail.channelTitle, formatViews(detail.viewCount), formatDate(detail.publishedAt)]
     .filter(Boolean)
     .join(' · ');
 
-  let player = '';
-  if (detail.status === 'READY') {
+  let playbackUrl = watchPageState.playbackUrl;
+  let playbackError = null;
+
+  const becameReady =
+    detail.status === 'READY' &&
+    (watchPageState.videoId !== detail.id || watchPageState.status !== 'READY' || !playbackUrl);
+
+  if (becameReady) {
     try {
       const playback = await api(`/videos/${detail.id}/playback`);
-      player = `<video controls playsinline preload="metadata" src="${escapeHtml(playback.playbackUrl)}"></video>`;
+      playbackUrl = playback.playbackUrl;
     } catch (e) {
-      player = `<p class="form-error">${escapeHtml(e.message)}</p>`;
+      playbackError = e.message;
+      playbackUrl = null;
     }
-  } else if (detail.status === 'PROCESSING' || detail.status === 'UPLOADING') {
-    player = '<p class="thumb-placeholder">Видео обрабатывается…</p>';
-  } else if (detail.status === 'FAILED') {
-    player = '<p class="form-error">Обработка не удалась</p>';
-  } else {
-    player = `<p class="status-banner">Статус: ${escapeHtml(detail.status)}</p>`;
+  }
+
+  watchPageState = {
+    videoId: detail.id,
+    status: detail.status,
+    playbackUrl: detail.status === 'READY' ? playbackUrl : null,
+  };
+
+  const existingLayout = document.getElementById('watch-layout');
+  if (!options.fullRender && existingLayout && becameReady) {
+    const playerHost = document.getElementById('watch-player-host');
+    if (playerHost) {
+      playerHost.replaceChildren(renderPlayerArea(detail, playbackUrl, playbackError));
+    }
+    patchWatchMeta(detail);
+    const banner = document.getElementById('watch-status-banner');
+    if (banner) {
+      banner.hidden = detail.status === 'READY';
+    }
+    return;
+  }
+
+  if (!options.fullRender && existingLayout && !becameReady) {
+    patchWatchMeta(detail);
+    const banner = document.getElementById('watch-status-banner');
+    if (banner && detail.status !== 'READY') {
+      banner.textContent = `Статус: ${detail.status}. Обновляем автоматически.`;
+    }
+    return;
   }
 
   const thumb = detail.thumbnailUrl
     ? `<img src="${escapeHtml(detail.thumbnailUrl)}" alt="" style="width:100%;border-radius:8px">`
     : '';
 
-  appEl.innerHTML = `
-    <div class="watch-layout">
-      <section>
-        <div class="player-wrap">${player}</div>
-        <h1 class="watch-title">${escapeHtml(detail.title)}</h1>
-        <p class="card-meta">${escapeHtml(meta)}</p>
-        ${
-          detail.status !== 'READY'
-            ? `<p class="status-banner">Статус: ${escapeHtml(detail.status)}. Обновляем автоматически.</p>`
-            : ''
-        }
-        <p class="watch-desc">${escapeHtml(detail.description || '')}</p>
-      </section>
-      <aside>
-        <h2 class="page-title" style="font-size:1rem">О канале</h2>
-        <p class="card-meta">${escapeHtml(detail.channelTitle || '')}</p>
-        ${thumb}
-      </aside>
-    </div>`;
+  const playerNode = renderPlayerArea(detail, playbackUrl, playbackError);
+  appEl.replaceChildren();
+  const layout = document.createElement('div');
+  layout.className = 'watch-layout';
+  layout.id = 'watch-layout';
+
+  const section = document.createElement('section');
+  const playerHost = document.createElement('div');
+  playerHost.id = 'watch-player-host';
+  playerHost.appendChild(playerNode);
+
+  const title = document.createElement('h1');
+  title.className = 'watch-title';
+  title.textContent = detail.title;
+
+  const metaEl = document.createElement('p');
+  metaEl.className = 'card-meta';
+  metaEl.id = 'watch-meta';
+  metaEl.textContent = meta;
+
+  const banner = document.createElement('p');
+  banner.className = 'status-banner';
+  banner.id = 'watch-status-banner';
+  banner.hidden = detail.status === 'READY';
+  banner.textContent =
+    detail.status !== 'READY' ? `Статус: ${detail.status}. Обновляем автоматически.` : '';
+
+  const desc = document.createElement('p');
+  desc.className = 'watch-desc';
+  desc.textContent = detail.description || '';
+
+  section.append(playerHost, title, metaEl, banner, desc);
+
+  const aside = document.createElement('aside');
+  aside.innerHTML = `
+    <h2 class="page-title" style="font-size:1rem">О канале</h2>
+    <p class="card-meta">${escapeHtml(detail.channelTitle || '')}</p>
+    ${thumb}`;
+
+  layout.append(section, aside);
+  appEl.appendChild(layout);
 }
 
 function renderUpload() {
@@ -300,11 +418,14 @@ function renderUpload() {
   document.getElementById('upload-form').addEventListener('submit', onUploadSubmit);
 }
 
+const UPLOAD_CONTENT_TYPE = 'video/mp4';
+
 function uploadToPresignedUrl(url, file, onProgress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('PUT', url);
-    xhr.setRequestHeader('Content-Type', file.type || 'video/mp4');
+    // Должен совпадать с Content-Type в presigned PUT (InitiateUpload — video/mp4).
+    xhr.setRequestHeader('Content-Type', UPLOAD_CONTENT_TYPE);
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable && onProgress) {
         onProgress(Math.round((e.loaded / e.total) * 100));
@@ -314,7 +435,12 @@ function uploadToPresignedUrl(url, file, onProgress) {
       if (xhr.status >= 200 && xhr.status < 300) {
         resolve();
       } else {
-        reject(new Error(`MinIO: HTTP ${xhr.status}`));
+        reject(
+          new Error(
+            `Загрузка в хранилище: HTTP ${xhr.status}. ` +
+              'Проверьте MINIO_PUBLIC_ENDPOINT/CORS (см. docs/deployment.md).'
+          )
+        );
       }
     };
     xhr.onerror = () => reject(new Error('Сеть при загрузке в хранилище'));
@@ -339,8 +465,10 @@ async function onUploadSubmit(ev) {
     submitBtn.disabled = false;
     return;
   }
-  if (file.type && file.type !== 'video/mp4') {
-    errEl.textContent = 'Нужен MP4 (video/mp4)';
+  const nameOk = /\.mp4$/i.test(file.name);
+  const typeOk = !file.type || file.type === UPLOAD_CONTENT_TYPE || file.type === 'application/octet-stream';
+  if (!nameOk || !typeOk) {
+    errEl.textContent = 'Нужен файл .mp4';
     errEl.hidden = false;
     submitBtn.disabled = false;
     return;
@@ -363,9 +491,8 @@ async function onUploadSubmit(ev) {
     });
     statusEl.textContent = 'Завершение…';
     const detail = await api(`/videos/${init.videoId}/upload/complete`, { method: 'POST' });
-    statusEl.textContent = 'Готово. Превью генерируется.';
+    statusEl.textContent = 'Готово. Открываем страницу просмотра…';
     location.hash = `#/watch/${detail.id}`;
-    route();
   } catch (e) {
     errEl.textContent = e.message;
     errEl.hidden = false;

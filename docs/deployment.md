@@ -283,8 +283,9 @@ seed создаёт:
 | Не качается MinIO-образ | Официальный `minio/minio` на Hub недоступен; по умолчанию `pgsty/minio` (см. `.env.example`). Не используйте `elestio/minio` (CVE-2025-62506) |
 | MinIO unhealthy, api не стартует | Healthcheck — TCP :9000, не HTTP/curl. Проверить `docker compose logs minio`, `MINIO_ROOT_*`, место на диске |
 | API не видит MinIO | `MINIO_ENDPOINT` в `.env` (по умолчанию `http://minio:9000`); бакет создаётся при старте API (`BucketInitializer`) |
+| Загрузка MP4: **403** на шаге «в хранилище» | В `.env` задайте `MINIO_PUBLIC_ENDPOINT=http://localhost:9000`, откройте порт `MINIO_HTTP_PORT`, перезапустите API (CORS на бакете). В DevTools → Network: 403 на `localhost:9000` — подпись/CORS; 403 на `/api/` — перелогиньтесь (истёк JWT) |
 | Видео не играет | проверить presigned URL, CORS, Range в nginx |
-| Превью не появляется | `docker compose logs worker`, таблица `media_jobs` |
+| Превью не появляется, статус `PROCESSING` | Загрузка прошла; смотреть `docker compose logs worker` (FFmpeg, MinIO). Застывшие `PENDING` в `media_jobs` — перезапустить worker |
 | 502 от nginx | API ещё не поднялся; подождать healthcheck |
 
 ## TLS (опционально, post-MVP)
