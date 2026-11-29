@@ -274,12 +274,6 @@ async function toggleChannelSubscription(slug) {
     alert(e.message);
   }
 }
-</think>
-
-
-Fixing the incomplete edit and completing frontend changes.
-<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>
-Read
 
 function renderCard(v) {
   const thumb = v.thumbnailUrl
