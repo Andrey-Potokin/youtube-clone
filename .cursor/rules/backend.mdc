@@ -1,6 +1,9 @@
 ---
 globs: ["src/main/java/**", "src/test/java/**"]
 ---
+
+# Backend conventions
+
 - Слои: controller (только валидация и маппинг) → service (бизнес-логика) → repository (доступ к данным).
 - Транзакции — на уровне сервисов (@Transactional), не в контроллерах.
 - Ошибки — через глобальный @RestControllerAdvice с единым форматом ответа.
