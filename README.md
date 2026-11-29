@@ -52,7 +52,8 @@ docker-compose. Стек заменён с Python + FastAPI на Java по со�
 | `POST` | `/api/v1/videos/{id}/upload/complete` | JWT — владелец канала |
 | `GET` | `/api/v1/videos` | публичная лента (`READY` + `PUBLIC`) |
 | `GET` | `/api/v1/videos/{id}` | по visibility / владельцу |
-| `GET` | `/api/v1/videos/{id}/playback` | presigned GET, инкремент просмотров |
+| `GET` | `/api/v1/videos/{id}/playback` | presigned GET (без счётчика) |
+| `POST` | `/api/v1/videos/{id}/views` | +1 просмотр после `play` в плеере (MVP) |
 | `GET/PUT` | `/api/v1/videos/{id}/like` | состояние / переключить лайк (JWT для PUT) |
 | `GET/POST` | `/api/v1/videos/{id}/comments` | список / новый комментарий (JWT для POST) |
 | `GET` | `/api/v1/videos/search?q=` | полнотекстовый поиск (PostgreSQL FTS) |
