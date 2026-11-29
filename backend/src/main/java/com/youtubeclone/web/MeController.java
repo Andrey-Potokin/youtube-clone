@@ -4,12 +4,14 @@ import com.youtubeclone.security.SecurityUtils;
 import com.youtubeclone.service.MeService;
 import com.youtubeclone.web.dto.ChannelResponse;
 import com.youtubeclone.web.dto.PagedResponse;
+import com.youtubeclone.web.dto.SubscribedChannelResponse;
 import com.youtubeclone.web.dto.VideoCardResponse;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -26,6 +28,21 @@ public class MeController {
     ChannelResponse myChannel() {
         UUID userId = SecurityUtils.requireCurrentUserId();
         return meService.myChannel(userId);
+    }
+
+    @GetMapping("/subscriptions")
+    List<SubscribedChannelResponse> subscriptions() {
+        UUID userId = SecurityUtils.requireCurrentUserId();
+        return meService.listSubscriptions(userId);
+    }
+
+    @GetMapping("/videos/liked")
+    PagedResponse<VideoCardResponse> likedVideos(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size
+    ) {
+        UUID userId = SecurityUtils.requireCurrentUserId();
+        return meService.likedVideos(userId, page, size);
     }
 
     @GetMapping("/videos/shared")

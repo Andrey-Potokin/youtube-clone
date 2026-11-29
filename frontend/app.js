@@ -1,9 +1,15 @@
 const AUTH_KEY = 'yt_access_token';
 const USER_KEY = 'yt_user';
 const VIEW_RECORDED_PREFIX = 'yt_view_recorded:';
+const THEME_KEY = 'yt_theme';
+const SEARCH_HISTORY_KEY = 'yt_search_history';
+const WATCH_HISTORY_KEY = 'yt_watch_history';
+const FEED_ROUTES = new Set(['home', 'search', 'history', 'liked', 'playlists']);
 
 const appEl = document.getElementById('app');
 const authBtn = document.getElementById('auth-btn');
+const userMenuEl = document.getElementById('user-menu');
+const searchSuggestionsEl = document.getElementById('search-suggestions');
 const authDialog = document.getElementById('auth-dialog');
 const authForm = document.getElementById('auth-form');
 const authEmail = document.getElementById('auth-email');
@@ -14,9 +20,6 @@ const authTitle = document.getElementById('auth-title');
 const authSubmit = document.getElementById('auth-submit');
 const authCancel = document.getElementById('auth-cancel');
 const registerField = document.querySelector('.field-register');
-const navModeration = document.getElementById('nav-moderation');
-const navAdmin = document.getElementById('nav-admin');
-const navMyChannel = document.getElementById('nav-my-channel');
 const reportDialog = document.getElementById('report-dialog');
 const reportForm = document.getElementById('report-form');
 const reportReason = document.getElementById('report-reason');
@@ -30,6 +33,8 @@ let watchPollInFlight = false;
 let toastHideTimer = null;
 /** Снимок последнего состояния страницы просмотра (без повторного playback). */
 let watchPageState = { videoId: null, status: null, playbackUrl: null };
+let feedLayoutActive = false;
+let userMenuOpen = false;
 
 function getToken() {
   return sessionStorage.getItem(AUTH_KEY);
@@ -75,44 +80,300 @@ function clearSession() {
   updateAuthButton();
 }
 
+function getTheme() {
+  return localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark';
+}
+
+function applyTheme(theme) {
+  localStorage.setItem(THEME_KEY, theme);
+  if (theme === 'light') {
+    document.documentElement.setAttribute('data-theme', 'light');
+  } else {
+    document.documentElement.removeAttribute('data-theme');
+  }
+}
+
+function toggleTheme() {
+  applyTheme(getTheme() === 'dark' ? 'light' : 'dark');
+}
+
+function userInitial(user) {
+  const name = (user?.displayName || user?.email || '?').trim();
+  return name.charAt(0).toUpperCase();
+}
+
+function closeUserMenu() {
+  userMenuOpen = false;
+  if (userMenuEl) {
+    userMenuEl.hidden = true;
+  }
+}
+
+async function performLogout() {
+  const headers = {};
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include', headers }).catch(() => {});
+  clearSession();
+  closeUserMenu();
+  route();
+}
+
+function buildUserMenu() {
+  if (!userMenuEl) {
+    return;
+  }
+  userMenuEl.replaceChildren();
+  const addLink = (label, href) => {
+    const a = document.createElement('a');
+    a.className = 'user-menu-item';
+    a.href = href;
+    a.textContent = label;
+    a.setAttribute('role', 'menuitem');
+    a.addEventListener('click', () => closeUserMenu());
+    userMenuEl.appendChild(a);
+  };
+  const addAction = (label, handler) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'user-menu-item';
+    b.textContent = label;
+    b.setAttribute('role', 'menuitem');
+    b.addEventListener('click', () => {
+      closeUserMenu();
+      handler();
+    });
+    userMenuEl.appendChild(b);
+  };
+  addAction('Посмотреть канал', () => goMyChannel());
+  addAction(getTheme() === 'dark' ? 'Светлая тема' : 'Тёмная тема', () => toggleTheme());
+  if (canModerate() || canAdmin()) {
+    const div = document.createElement('div');
+    div.className = 'user-menu-divider';
+    userMenuEl.appendChild(div);
+    if (canModerate()) {
+      addLink('Модерация', '#/moderation');
+    }
+    if (canAdmin()) {
+      addLink('Админ', '#/admin');
+    }
+  }
+  const divider = document.createElement('div');
+  divider.className = 'user-menu-divider';
+  userMenuEl.appendChild(divider);
+  addAction('Выйти', () => performLogout());
+}
+
 function updateAuthButton() {
   const user = getUser();
-  if (navModeration) {
-    navModeration.hidden = !canModerate();
+  closeUserMenu();
+  if (!authBtn) {
+    return;
   }
-  if (navAdmin) {
-    navAdmin.hidden = !canAdmin();
-  }
-  if (navMyChannel) {
-    navMyChannel.hidden = !user;
-    navMyChannel.onclick = (e) => {
-      e.preventDefault();
-      goMyChannel();
-    };
-  }
-  authBtn.replaceChildren();
   if (user) {
-    const chip = document.createElement('span');
-    chip.className = 'user-chip';
-    chip.textContent = user.displayName || user.email;
-    const logout = document.createElement('button');
-    logout.type = 'button';
-    logout.className = 'btn-secondary';
-    logout.textContent = 'Выйти';
-    logout.addEventListener('click', () => {
-      const headers = {};
-      const token = getToken();
-      if (token) headers.Authorization = `Bearer ${token}`;
-      fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include', headers }).finally(() => {
-        clearSession();
-        route();
-      });
-    });
-    authBtn.className = 'nav-auth';
-    authBtn.append(chip, document.createTextNode(' '), logout);
+    authBtn.className = 'user-avatar';
+    authBtn.textContent = userInitial(user);
+    authBtn.setAttribute('aria-label', user.displayName || user.email);
+    authBtn.setAttribute('aria-haspopup', 'true');
+    authBtn.setAttribute('aria-expanded', 'false');
   } else {
-    authBtn.className = 'btn-secondary';
+    authBtn.className = 'btn-sign-in';
     authBtn.textContent = 'Войти';
+    authBtn.removeAttribute('aria-haspopup');
+    authBtn.removeAttribute('aria-expanded');
+    authBtn.removeAttribute('aria-label');
+  }
+}
+
+function setMainFeedMode(active) {
+  appEl.classList.toggle('main--feed', active);
+}
+
+function ensureFeedLayout() {
+  const existing = document.getElementById('app-content');
+  if (feedLayoutActive && existing) {
+    setMainFeedMode(true);
+    return existing;
+  }
+  appEl.replaceChildren();
+  const layout = document.createElement('div');
+  layout.className = 'feed-layout';
+  layout.id = 'feed-layout';
+  const sidebar = document.createElement('aside');
+  sidebar.className = 'app-sidebar';
+  sidebar.id = 'app-sidebar';
+  const content = document.createElement('div');
+  content.className = 'app-content';
+  content.id = 'app-content';
+  layout.append(sidebar, content);
+  appEl.appendChild(layout);
+  feedLayoutActive = true;
+  setMainFeedMode(true);
+  return content;
+}
+
+function teardownFeedLayout() {
+  feedLayoutActive = false;
+  setMainFeedMode(false);
+  if (document.getElementById('feed-layout')) {
+    appEl.replaceChildren();
+  }
+}
+
+function renderFeedContent(html) {
+  const content = ensureFeedLayout();
+  content.innerHTML = html;
+  refreshSidebar();
+}
+
+function sidebarActiveClass(routeName) {
+  return routeName === parseRoute().name ? ' sidebar-item--active' : '';
+}
+
+function bindSidebarAuthAction(el, handler) {
+  el.addEventListener('click', (e) => {
+    e.preventDefault();
+    if (!getToken()) {
+      openAuth();
+      return;
+    }
+    handler();
+  });
+}
+
+async function refreshSidebar() {
+  const sidebar = document.getElementById('app-sidebar');
+  if (!sidebar) {
+    return;
+  }
+  const route = parseRoute();
+  const r = route.name;
+  const subsHtml = getToken()
+    ? '<ul class="sidebar-channel-list" id="sidebar-channels"><li class="sidebar-muted">Загрузка…</li></ul>'
+    : '<p class="sidebar-muted">Войдите, чтобы видеть подписки</p>';
+  sidebar.innerHTML = `
+    <a href="#/" class="sidebar-item${sidebarActiveClass('home')}">Главная</a>
+    <hr class="sidebar-divider" aria-hidden="true">
+    <p class="sidebar-section-title">Подписки</p>
+    ${subsHtml}
+    <hr class="sidebar-divider" aria-hidden="true">
+    <p class="sidebar-section-title">Вы</p>
+    <button type="button" class="sidebar-item${sidebarActiveClass('channel')}" id="sidebar-my-channel">Мой канал</button>
+    <a href="#/history" class="sidebar-item${sidebarActiveClass('history')}">История</a>
+    <a href="#/playlists" class="sidebar-item${sidebarActiveClass('playlists')}">Плейлисты</a>
+    <a href="#/liked" class="sidebar-item${sidebarActiveClass('liked')}">Понравившиеся</a>`;
+  const myCh = document.getElementById('sidebar-my-channel');
+  if (myCh) {
+    bindSidebarAuthAction(myCh, () => goMyChannel());
+  }
+  if (getToken()) {
+    try {
+      const channels = await api('/me/subscriptions');
+      const listEl = document.getElementById('sidebar-channels');
+      if (!listEl) {
+        return;
+      }
+      if (!channels || channels.length === 0) {
+        listEl.innerHTML = '<li class="sidebar-muted">Нет подписок</li>';
+      } else {
+        listEl.innerHTML = channels
+          .map(
+            (c) =>
+              `<li><a href="#/channel/${escapeHtml(c.slug)}">${escapeHtml(c.title)}</a></li>`
+          )
+          .join('');
+      }
+    } catch {
+      const listEl = document.getElementById('sidebar-channels');
+      if (listEl) {
+        listEl.innerHTML = '<li class="sidebar-muted">Не удалось загрузить</li>';
+      }
+    }
+  }
+}
+
+function readSearchHistory() {
+  try {
+    const raw = localStorage.getItem(SEARCH_HISTORY_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list.filter((q) => typeof q === 'string' && q.trim()) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveSearchQuery(query) {
+  const q = query.trim();
+  if (q.length < 2) {
+    return;
+  }
+  let list = readSearchHistory().filter((item) => item !== q);
+  list.unshift(q);
+  list = list.slice(0, 10);
+  localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(list));
+}
+
+function renderSearchSuggestions() {
+  if (!searchSuggestionsEl) {
+    return;
+  }
+  const list = readSearchHistory();
+  const input = document.getElementById('search-input');
+  if (list.length === 0) {
+    searchSuggestionsEl.innerHTML = '<li class="search-suggestions-empty">Нет недавних запросов</li>';
+    searchSuggestionsEl.hidden = false;
+    if (input) input.setAttribute('aria-expanded', 'true');
+    return;
+  }
+  searchSuggestionsEl.innerHTML = list
+    .map(
+      (q) =>
+        `<li><button type="button" data-q="${escapeHtml(q)}">${escapeHtml(q)}</button></li>`
+    )
+    .join('');
+  searchSuggestionsEl.hidden = false;
+  if (input) input.setAttribute('aria-expanded', 'true');
+  searchSuggestionsEl.querySelectorAll('button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const q = btn.getAttribute('data-q');
+      if (input) input.value = q;
+      hideSearchSuggestions();
+      location.hash = `#/search?q=${encodeURIComponent(q)}`;
+    });
+  });
+}
+
+function hideSearchSuggestions() {
+  if (!searchSuggestionsEl) {
+    return;
+  }
+  searchSuggestionsEl.hidden = true;
+  searchSuggestionsEl.innerHTML = '';
+  const input = document.getElementById('search-input');
+  if (input) input.setAttribute('aria-expanded', 'false');
+}
+
+function recordWatchHistory(detail) {
+  if (!detail?.id || detail.status !== 'READY') {
+    return;
+  }
+  try {
+    const raw = localStorage.getItem(WATCH_HISTORY_KEY);
+    let list = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(list)) {
+      list = [];
+    }
+    list = list.filter((x) => x && x.id !== detail.id);
+    list.unshift({
+      id: detail.id,
+      title: detail.title,
+      thumbnailUrl: detail.thumbnailUrl || null,
+      watchedAt: Date.now(),
+    });
+    list = list.slice(0, 50);
+    localStorage.setItem(WATCH_HISTORY_KEY, JSON.stringify(list));
+  } catch {
+    /* localStorage */
   }
 }
 
@@ -254,6 +515,9 @@ function parseRoute() {
     return { name: 'watch', id };
   }
   if (path === 'upload') return { name: 'upload' };
+  if (path === 'history') return { name: 'history' };
+  if (path === 'liked') return { name: 'liked' };
+  if (path === 'playlists') return { name: 'playlists' };
   if (path === 'search') {
     return { name: 'search', q: params.get('q') || '' };
   }
@@ -286,12 +550,25 @@ function clearWatchPoll() {
   }
 }
 
-function renderVideoGrid(title, items, emptyHtml) {
+function renderVideoGrid(title, items, emptyHtml, gridClass = 'video-grid video-grid--home') {
   if (!items || items.length === 0) {
-    appEl.innerHTML = `<h1 class="page-title">${escapeHtml(title)}</h1>${emptyHtml}`;
+    renderFeedContent(`<h2 class="feed-section-label">${escapeHtml(title)}</h2>${emptyHtml}`);
     return;
   }
-  appEl.innerHTML = `<h1 class="page-title">${escapeHtml(title)}</h1><div class="video-grid">${items.map(renderCard).join('')}</div>`;
+  renderFeedContent(
+    `<h2 class="feed-section-label">${escapeHtml(title)}</h2><div class="${gridClass}">${items.map(renderCard).join('')}</div>`
+  );
+}
+
+function renderCardFromHistory(entry) {
+  return renderCard({
+    id: entry.id,
+    title: entry.title || 'Без названия',
+    thumbnailUrl: entry.thumbnailUrl,
+    viewCount: 0,
+    channelTitle: '',
+    channelSlug: '',
+  });
 }
 
 async function goMyChannel() {
@@ -315,43 +592,32 @@ function visibilityLabel(visibility) {
 
 async function renderHome() {
   clearWatchPoll();
-  appEl.innerHTML = '<p class="muted">Загрузка ленты…</p>';
+  renderFeedContent('<p class="muted">Загрузка ленты…</p>');
   try {
     const feed = await api('/videos?page=0&size=24');
     const parts = [];
-    parts.push('<h1 class="page-title">Главная</h1>');
     if (!feed.items || feed.items.length === 0) {
       parts.push('<p class="empty-state">Публичных видео пока нет.</p>');
     } else {
-      parts.push(`<div class="video-grid">${feed.items.map(renderCard).join('')}</div>`);
+      parts.push(`<div class="video-grid video-grid--home">${feed.items.map(renderCard).join('')}</div>`);
     }
     if (getToken()) {
       try {
         const shared = await api('/me/videos/shared?page=0&size=24');
         if (shared.items && shared.items.length > 0) {
-          parts.push('<h2 class="section-title">Доступные вам</h2>');
+          parts.push('<h2 class="feed-section-label">Доступные вам</h2>');
           parts.push(
-            '<p class="muted section-hint">Приватные ролики, к которым вам открыли доступ. Их нет в публичной ленте.</p>'
+            '<p class="muted section-hint">Приватные ролики с доступом по приглашению.</p>'
           );
-          parts.push(`<div class="video-grid">${shared.items.map(renderCard).join('')}</div>`);
+          parts.push(`<div class="video-grid video-grid--home">${shared.items.map(renderCard).join('')}</div>`);
         }
       } catch {
-        /* игнорируем при истёкшей сессии */
+        /* истёкшая сессия */
       }
     }
-    parts.push(
-      '<p class="muted home-hint">Свои приватные и «по ссылке» ролики смотрите в <a href="#" id="home-my-channel">Моём канале</a>.</p>'
-    );
-    appEl.innerHTML = parts.join('');
-    const link = document.getElementById('home-my-channel');
-    if (link) {
-      link.addEventListener('click', (e) => {
-        e.preventDefault();
-        goMyChannel();
-      });
-    }
+    renderFeedContent(parts.join(''));
   } catch (e) {
-    appEl.innerHTML = `<h1 class="page-title">Главная</h1><p class="form-error">${escapeHtml(e.message)}</p>`;
+    renderFeedContent(`<p class="form-error">${escapeHtml(e.message)}</p>`);
   }
 }
 
@@ -359,11 +625,10 @@ async function renderSearch(query) {
   clearWatchPoll();
   const q = (query || '').trim();
   if (q.length < 2) {
-    appEl.innerHTML =
-      '<h1 class="page-title">Поиск</h1><p class="empty-state">Введите минимум 2 символа в строке поиска.</p>';
+    renderFeedContent('<p class="empty-state">Введите минимум 2 символа в строке поиска.</p>');
     return;
   }
-  appEl.innerHTML = '<p class="muted">Поиск…</p>';
+  renderFeedContent('<p class="muted">Поиск…</p>');
   try {
     const feed = await api(`/videos/search?q=${encodeURIComponent(q)}&page=0&size=24`);
     renderVideoGrid(
@@ -372,12 +637,94 @@ async function renderSearch(query) {
       '<p class="empty-state">Ничего не найдено.</p>'
     );
   } catch (e) {
-    appEl.innerHTML = `<h1 class="page-title">Поиск</h1><p class="form-error">${escapeHtml(e.message)}</p>`;
+    renderFeedContent(`<p class="form-error">${escapeHtml(e.message)}</p>`);
+  }
+}
+
+async function renderHistory() {
+  clearWatchPoll();
+  renderFeedContent('<p class="muted">Загрузка…</p>');
+  let list = [];
+  try {
+    const raw = localStorage.getItem(WATCH_HISTORY_KEY);
+    list = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(list)) {
+      list = [];
+    }
+  } catch {
+    list = [];
+  }
+  if (list.length === 0) {
+    renderFeedContent('<p class="empty-state">История просмотров пуста.</p>');
+    return;
+  }
+  renderFeedContent(
+    `<h2 class="feed-section-label">История</h2><div class="video-grid video-grid--home">${list.map(renderCardFromHistory).join('')}</div>`
+  );
+}
+
+async function renderLiked() {
+  clearWatchPoll();
+  if (!getToken()) {
+    renderFeedContent(
+      '<p class="empty-state">Войдите, чтобы видеть понравившиеся видео. <button type="button" class="btn-primary" id="liked-open-auth">Войти</button></p>'
+    );
+    document.getElementById('liked-open-auth')?.addEventListener('click', openAuth);
+    return;
+  }
+  renderFeedContent('<p class="muted">Загрузка…</p>');
+  try {
+    const feed = await api('/me/videos/liked?page=0&size=24');
+    renderVideoGrid(
+      'Понравившиеся',
+      feed.items,
+      '<p class="empty-state">Пока нет лайкнутых видео.</p>'
+    );
+  } catch (e) {
+    renderFeedContent(`<p class="form-error">${escapeHtml(e.message)}</p>`);
+  }
+}
+
+async function renderPlaylistsLibrary() {
+  clearWatchPoll();
+  if (!getToken()) {
+    renderFeedContent(
+      '<p class="empty-state">Войдите, чтобы видеть плейлисты. <button type="button" class="btn-primary" id="pl-open-auth">Войти</button></p>'
+    );
+    document.getElementById('pl-open-auth')?.addEventListener('click', openAuth);
+    return;
+  }
+  renderFeedContent('<p class="muted">Загрузка…</p>');
+  try {
+    const channel = await api('/me/channel');
+    const playlists = await api(`/channels/${encodeURIComponent(channel.slug)}/playlists`);
+    if (!playlists || playlists.length === 0) {
+      renderFeedContent(
+        '<h2 class="feed-section-label">Плейлисты</h2><p class="empty-state">Плейлистов пока нет. Создайте их на <a href="#" id="pl-my-channel">своём канале</a>.</p>'
+      );
+      document.getElementById('pl-my-channel')?.addEventListener('click', (e) => {
+        e.preventDefault();
+        goMyChannel();
+      });
+      return;
+    }
+    const items = playlists
+      .map(
+        (p) =>
+          `<li><a href="#/playlist/${escapeHtml(p.id)}">${escapeHtml(p.title)} <span class="muted">· ${escapeHtml(p.visibility || '')}</span></a></li>`
+      )
+      .join('');
+    renderFeedContent(
+      `<h2 class="feed-section-label">Плейлисты</h2><ul class="library-list">${items}</ul>`
+    );
+  } catch (e) {
+    renderFeedContent(`<p class="form-error">${escapeHtml(e.message)}</p>`);
   }
 }
 
 async function renderPlaylist(playlistId) {
   clearWatchPoll();
+  teardownFeedLayout();
   appEl.innerHTML = '<p class="muted">Загрузка плейлиста…</p>';
   try {
     const pl = await api(`/playlists/${playlistId}`);
@@ -425,6 +772,7 @@ async function createChannelPlaylist(slug, title) {
 
 async function renderChannel(slug) {
   clearWatchPoll();
+  teardownFeedLayout();
   appEl.innerHTML = '<p class="muted">Загрузка канала…</p>';
   try {
     const channel = await api(`/channels/${encodeURIComponent(slug)}`);
@@ -505,6 +853,7 @@ async function renderChannel(slug) {
 
 async function renderModeration() {
   clearWatchPoll();
+  teardownFeedLayout();
   if (!getToken() || !canModerate()) {
     appEl.innerHTML =
       '<h1 class="page-title">Модерация</h1><p class="empty-state">Доступ только для модераторов и администраторов.</p>';
@@ -556,6 +905,7 @@ async function renderModeration() {
 let adminTargetUser = null;
 
 async function renderAdmin() {
+  teardownFeedLayout();
   clearWatchPoll();
   if (!getToken() || !canAdmin()) {
     appEl.innerHTML =
@@ -723,6 +1073,7 @@ function resetWatchPageState() {
 
 async function renderWatch(videoId) {
   clearWatchPoll();
+  teardownFeedLayout();
   const sameReadyPage =
     watchPageState.videoId === videoId &&
     watchPageState.status === 'READY' &&
@@ -1375,6 +1726,7 @@ async function paintWatchPage(detail, options = { fullRender: true }) {
   layout.append(section, aside);
   appEl.appendChild(layout);
   if (detail.status === 'READY') {
+    recordWatchHistory(detail);
     await mountWatchEngagement(detail);
   } else {
     const stale = document.getElementById('watch-engagement');
@@ -1384,6 +1736,7 @@ async function paintWatchPage(detail, options = { fullRender: true }) {
 
 function renderUpload() {
   clearWatchPoll();
+  teardownFeedLayout();
   if (!getToken()) {
     appEl.innerHTML =
       '<h1 class="page-title">Загрузка</h1><p class="empty-state">Нужен вход. <button type="button" class="btn-primary" id="open-auth">Войти</button></p>';
@@ -1517,6 +1870,9 @@ function route() {
   else if (r.name === 'watch') renderWatch(r.id);
   else if (r.name === 'upload') renderUpload();
   else if (r.name === 'search') renderSearch(r.q);
+  else if (r.name === 'history') renderHistory();
+  else if (r.name === 'liked') renderLiked();
+  else if (r.name === 'playlists') renderPlaylistsLibrary();
   else if (r.name === 'channel') renderChannel(r.slug);
   else if (r.name === 'moderation') renderModeration();
   else if (r.name === 'admin') renderAdmin();
@@ -1543,7 +1899,40 @@ document.querySelectorAll('.tab').forEach((tab) => {
 });
 
 authBtn.addEventListener('click', () => {
-  if (!getUser()) openAuth();
+  const user = getUser();
+  if (!user) {
+    openAuth();
+    return;
+  }
+  if (userMenuOpen) {
+    closeUserMenu();
+    authBtn.setAttribute('aria-expanded', 'false');
+    return;
+  }
+  buildUserMenu();
+  if (userMenuEl) {
+    userMenuEl.hidden = false;
+  }
+  userMenuOpen = true;
+  authBtn.setAttribute('aria-expanded', 'true');
+});
+
+const authWrapEl = document.getElementById('auth-wrap');
+document.addEventListener('click', (e) => {
+  if (!userMenuOpen || !authWrapEl) {
+    return;
+  }
+  if (!authWrapEl.contains(e.target)) {
+    closeUserMenu();
+    authBtn?.setAttribute('aria-expanded', 'false');
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && userMenuOpen) {
+    closeUserMenu();
+    authBtn?.setAttribute('aria-expanded', 'false');
+  }
 });
 
 authCancel.addEventListener('click', () => authDialog.close());
@@ -1607,14 +1996,33 @@ authForm.addEventListener('submit', async (ev) => {
 });
 
 const searchForm = document.getElementById('search-form');
+const searchInputEl = document.getElementById('search-input');
 if (searchForm) {
   searchForm.addEventListener('submit', (ev) => {
     ev.preventDefault();
-    const q = document.getElementById('search-input').value.trim();
+    const q = searchInputEl?.value.trim() || '';
     if (q.length < 2) return;
+    saveSearchQuery(q);
+    hideSearchSuggestions();
     location.hash = `#/search?q=${encodeURIComponent(q)}`;
   });
 }
+
+if (searchInputEl) {
+  searchInputEl.addEventListener('focus', () => renderSearchSuggestions());
+  searchInputEl.addEventListener('blur', () => {
+    setTimeout(hideSearchSuggestions, 150);
+  });
+}
+
+document.addEventListener('click', (e) => {
+  const wrap = document.querySelector('.search-form-wrap');
+  if (wrap && !wrap.contains(e.target)) {
+    hideSearchSuggestions();
+  }
+});
+
+applyTheme(getTheme());
 
 window.addEventListener('hashchange', route);
 updateAuthButton();

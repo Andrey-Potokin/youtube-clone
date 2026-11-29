@@ -46,4 +46,12 @@ public class SubscriptionEntity {
     public void setChannelId(UUID channelId) {
         this.channelId = channelId;
     }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public void setCreatedAt(Instant createdAt) {
+        this.createdAt = createdAt;
+    }
 }
