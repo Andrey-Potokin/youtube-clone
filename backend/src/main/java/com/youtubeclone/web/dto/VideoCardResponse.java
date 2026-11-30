@@ -11,8 +11,11 @@ public record VideoCardResponse(
         String channelSlug,
         String thumbnailUrl,
         long viewCount,
+        long likeCount,
         Instant publishedAt,
         String status,
-        String visibility
+        String visibility,
+        String moderationNote,
+        long commentCount
 ) {
 }

@@ -6,6 +6,7 @@ import com.youtubeclone.domain.playlist.PlaylistItemEntity;
 import com.youtubeclone.domain.playlist.PlaylistItemId;
 import com.youtubeclone.domain.video.VideoEntity;
 import com.youtubeclone.repository.ChannelRepository;
+import com.youtubeclone.repository.CommentRepository;
 import com.youtubeclone.repository.PlaylistItemRepository;
 import com.youtubeclone.repository.PlaylistRepository;
 import com.youtubeclone.repository.VideoRepository;
@@ -20,8 +21,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 public class PlaylistService {
@@ -30,6 +33,7 @@ public class PlaylistService {
     private final PlaylistItemRepository playlistItemRepository;
     private final ChannelRepository channelRepository;
     private final VideoRepository videoRepository;
+    private final CommentRepository commentRepository;
     private final VideoService videoService;
     private final VideoAccessService videoAccessService;
 
@@ -38,6 +42,7 @@ public class PlaylistService {
             PlaylistItemRepository playlistItemRepository,
             ChannelRepository channelRepository,
             VideoRepository videoRepository,
+            CommentRepository commentRepository,
             VideoService videoService,
             VideoAccessService videoAccessService
     ) {
@@ -45,6 +50,7 @@ public class PlaylistService {
         this.playlistItemRepository = playlistItemRepository;
         this.channelRepository = channelRepository;
         this.videoRepository = videoRepository;
+        this.commentRepository = commentRepository;
         this.videoService = videoService;
         this.videoAccessService = videoAccessService;
     }
@@ -94,15 +100,22 @@ public class PlaylistService {
         }
 
         List<PlaylistItemEntity> items = playlistItemRepository.findByPlaylistIdOrderByPosition(playlistId);
-        List<VideoCardResponse> cards = new ArrayList<>();
+        List<VideoEntity> visibleVideos = new ArrayList<>();
         for (PlaylistItemEntity item : items) {
             UUID videoId = item.getId().getVideoId();
             videoRepository.findActiveById(videoId).ifPresent(video -> {
                 if (videoAccessService.canView(video, viewerId)) {
-                    cards.add(videoService.toCard(video));
+                    visibleVideos.add(video);
                 }
             });
         }
+        Map<UUID, Long> commentCounts = commentCountsByVideoIds(visibleVideos);
+        List<VideoCardResponse> cards = visibleVideos.stream()
+                .map(v -> videoService.toCard(
+                        v,
+                        owner ? v.getModerationNote() : null,
+                        commentCounts.getOrDefault(v.getId(), 0L)))
+                .toList();
 
         return new PlaylistDetailResponse(
                 playlist.getId(),
@@ -177,5 +190,16 @@ public class PlaylistService {
             return true;
         }
         return "PUBLIC".equals(playlist.getVisibility()) || "UNLISTED".equals(playlist.getVisibility());
+    }
+
+    private Map<UUID, Long> commentCountsByVideoIds(List<VideoEntity> videos) {
+        if (videos.isEmpty()) {
+            return Map.of();
+        }
+        List<UUID> ids = videos.stream().map(VideoEntity::getId).toList();
+        return commentRepository.countVisibleByVideoIds(ids).stream()
+                .collect(Collectors.toMap(
+                        CommentRepository.CommentCountByVideo::getVideoId,
+                        CommentRepository.CommentCountByVideo::getCommentCount));
     }
 }

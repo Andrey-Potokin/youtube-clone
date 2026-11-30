@@ -519,6 +519,265 @@ a {
   margin-top: 0.75rem;
 }
 
+.channel-studio {
+  display: flex;
+  align-items: flex-start;
+  gap: 1.25rem;
+}
+
+.studio-about {
+  max-width: 1400px;
+  margin: 0 auto 1.25rem;
+  padding: 0 0.5rem;
+}
+
+.studio-profile-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.85rem;
+}
+
+.studio-channel-title {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 600;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.studio-channel-subs {
+  flex: 0 0 auto;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.studio-profile-edit {
+  flex: 0 0 auto;
+  margin-left: auto;
+  font-size: 0.88rem;
+  padding: 0.25rem 0.5rem;
+}
+
+.studio-about-label {
+  margin: 0 0 0.35rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.studio-channel-desc {
+  margin: 0;
+  white-space: pre-wrap;
+  line-height: 1.45;
+  max-width: 48rem;
+}
+
+.studio-profile-form .field {
+  margin-bottom: 0.85rem;
+}
+
+.studio-profile-form .field-label {
+  display: block;
+  margin-bottom: 0.35rem;
+  font-size: 0.88rem;
+  font-weight: 500;
+}
+
+.studio-profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.studio-profile-actions .form-error {
+  margin: 0;
+}
+
+.channel-studio--page {
+  max-width: 1400px;
+  margin: 0 auto;
+}
+
+.channel-studio-page-header {
+  max-width: 1400px;
+  margin-left: auto;
+  margin-right: auto;
+  padding: 0 0.5rem;
+}
+
+.channel-public-videos {
+  margin-top: 1rem;
+}
+
+.channel-studio-nav {
+  flex: 0 0 min(22%, 14rem);
+  min-width: 11rem;
+}
+
+.channel-studio-videos {
+  flex: 1;
+  min-width: 0;
+}
+
+.channel-pl-create {
+  margin-bottom: 0.85rem;
+}
+
+.channel-pl-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.channel-pl-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.55rem 0.75rem;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.92rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.channel-pl-item:hover,
+.channel-pl-item--active {
+  background: var(--hover-surface);
+}
+
+.channel-pl-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.channel-pl-count {
+  flex-shrink: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.channel-table-wrap {
+  overflow-x: auto;
+}
+
+.channel-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+
+.channel-table th,
+.channel-table td {
+  border-bottom: 1px solid var(--border);
+  padding: 0.75rem 0.5rem;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.channel-table th {
+  font-weight: 600;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.channel-table-video-link {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.85rem;
+  text-decoration: none;
+  color: inherit;
+}
+
+.channel-table-video-link:hover .channel-table-title {
+  text-decoration: underline;
+}
+
+.channel-table-thumb {
+  flex-shrink: 0;
+  width: 7.5rem;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 8px;
+  background: #000;
+}
+
+.channel-table-thumb--placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.75rem;
+  color: var(--muted);
+  text-align: center;
+  padding: 0.35rem;
+}
+
+.channel-table-video-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.channel-table-title {
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.channel-table-desc {
+  font-size: 0.82rem;
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.channel-table-desc--placeholder {
+  font-style: italic;
+}
+
+.channel-table-notice-text {
+  display: block;
+  max-width: 16rem;
+  white-space: pre-wrap;
+  font-size: 0.85rem;
+}
+
+.channel-table-date {
+  white-space: nowrap;
+}
+
+.channel-table-metric {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (max-width: 800px) {
+  .channel-studio {
+    flex-direction: column;
+  }
+
+  .channel-studio-nav {
+    width: 100%;
+    flex: none;
+  }
+}
+
 .thumb-wrap {
   aspect-ratio: 16 / 9;
   background: #000;

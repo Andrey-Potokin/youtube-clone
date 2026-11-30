@@ -78,6 +78,7 @@ docker-compose. Стек заменён с Python + FastAPI на Java по со�
 | `GET/POST` | `/api/v1/videos/{id}/access` | список / выдать доступ по email (владелец, только `PRIVATE`) |
 | `DELETE` | `/api/v1/videos/{id}/access/{userId}` | отозвать доступ (владелец) |
 | `GET` | `/api/v1/me/channel` | JWT — свой канал |
+| `PATCH` | `/api/v1/me/channel` | JWT — название и описание канала |
 | `GET` | `/api/v1/me/subscriptions` | JWT — каналы, на которые подписан пользователь |
 | `GET` | `/api/v1/me/videos/liked` | JWT — понравившиеся видео (пагинация) |
 | `GET` | `/api/v1/me/videos/shared` | JWT — приватные ролики, доступные по ACL |

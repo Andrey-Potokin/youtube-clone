@@ -227,9 +227,34 @@ public class VideoService {
                 channel != null ? channel.getSlug() : null,
                 thumbnailUrl,
                 video.getViewCount(),
+                video.getLikeCount(),
                 video.getPublishedAt(),
                 video.getStatus(),
-                video.getVisibility()
+                video.getVisibility(),
+                null,
+                0L
+        );
+    }
+
+    public VideoCardResponse toCard(VideoEntity video, String moderationNote, long commentCount) {
+        ChannelEntity channel = channelRepository.findById(video.getChannelId()).orElse(null);
+        String thumbnailUrl = video.getThumbnailKey() != null
+                ? objectStorageService.presignedGetUrl(video.getThumbnailKey())
+                : null;
+        return new VideoCardResponse(
+                video.getId(),
+                video.getTitle(),
+                video.getDescription(),
+                channel != null ? channel.getTitle() : null,
+                channel != null ? channel.getSlug() : null,
+                thumbnailUrl,
+                video.getViewCount(),
+                video.getLikeCount(),
+                video.getPublishedAt(),
+                video.getStatus(),
+                video.getVisibility(),
+                moderationNote,
+                commentCount
         );
     }
 
@@ -272,6 +297,7 @@ public class VideoService {
             throw new ServiceException(HttpStatus.CONFLICT, "Видео не ожидает модерации");
         }
         video.setStatus("READY");
+        video.setModerationNote(null);
         if (video.getPublishedAt() == null) {
             video.setPublishedAt(Instant.now());
         }
@@ -279,12 +305,13 @@ public class VideoService {
     }
 
     @Transactional
-    public void rejectVideo(UUID videoId) {
+    public void rejectVideo(UUID videoId, String moderationNote) {
         VideoEntity video = loadVideo(videoId);
         if (!STATUS_PENDING_MODERATION.equals(video.getStatus())) {
             throw new ServiceException(HttpStatus.CONFLICT, "Видео не ожидает модерации");
         }
         video.setStatus("REJECTED");
+        video.setModerationNote(moderationNote);
         videoRepository.save(video);
     }
 

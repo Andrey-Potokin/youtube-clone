@@ -145,7 +145,9 @@ function buildUserMenu() {
     });
     userMenuEl.appendChild(b);
   };
-  addAction('Посмотреть канал', () => goMyChannel());
+  if (getToken()) {
+    addAction('Мой канал', () => goChannelStudio());
+  }
   addAction(getTheme() === 'dark' ? 'Светлая тема' : 'Тёмная тема', () => toggleTheme());
   if (canModerate() || canAdmin()) {
     const div = document.createElement('div');
@@ -258,13 +260,13 @@ async function refreshSidebar() {
     ${subsHtml}
     <hr class="sidebar-divider" aria-hidden="true">
     <p class="sidebar-section-title">Вы</p>
-    <button type="button" class="sidebar-item${sidebarActiveClass('channel')}" id="sidebar-my-channel">Мой канал</button>
+    <a href="#/studio" class="sidebar-item${sidebarActiveClass('studio')}" id="sidebar-my-channel">Мой канал</a>
     <a href="#/history" class="sidebar-item${sidebarActiveClass('history')}">История</a>
     <a href="#/playlists" class="sidebar-item${sidebarActiveClass('playlists')}">Плейлисты</a>
     <a href="#/liked" class="sidebar-item${sidebarActiveClass('liked')}">Понравившиеся</a>`;
   const myCh = document.getElementById('sidebar-my-channel');
   if (myCh) {
-    bindSidebarAuthAction(myCh, () => goMyChannel());
+    bindSidebarAuthAction(myCh, () => goChannelStudio());
   }
   if (getToken()) {
     try {
@@ -525,6 +527,7 @@ function parseRoute() {
     const slug = decodeURIComponent(path.slice('channel/'.length).split('/')[0]);
     return { name: 'channel', slug };
   }
+  if (path === 'studio') return { name: 'studio' };
   if (path === 'moderation') return { name: 'moderation' };
   if (path === 'admin') return { name: 'admin' };
   if (path.startsWith('playlist/')) {
@@ -571,23 +574,104 @@ function renderCardFromHistory(entry) {
   });
 }
 
-async function goMyChannel() {
+function goChannelStudio() {
   if (!getToken()) {
     openAuth();
     return;
   }
-  try {
-    const channel = await api('/me/channel');
-    location.hash = `#/channel/${channel.slug}`;
-  } catch (e) {
-    showToast(e.message, 'error');
-  }
+  location.hash = '#/studio';
 }
 
 function visibilityLabel(visibility) {
   if (!visibility || visibility === 'PUBLIC') return '';
   const labels = { PRIVATE: 'Приватное', UNLISTED: 'По ссылке' };
   return labels[visibility] || visibility;
+}
+
+function visibilityAccessLabel(visibility) {
+  const labels = { PUBLIC: 'Открытый', PRIVATE: 'Приватный', UNLISTED: 'По ссылке' };
+  return labels[visibility] || visibility || '—';
+}
+
+function renderOwnerVideoNotice(v) {
+  if (v.status === 'PENDING_MODERATION') {
+    return '<span class="channel-table-notice-text">На модерации</span>';
+  }
+  if (v.status === 'REJECTED') {
+    const note = (v.moderationNote || '').trim();
+    if (note) {
+      return `<span class="channel-table-notice-text">${escapeHtml(note)}</span>`;
+    }
+    return '<span class="channel-table-notice-text">Отклонено</span>';
+  }
+  return '';
+}
+
+function renderChannelVideoTable(videos, { owner }) {
+  const num = new Intl.NumberFormat('ru-RU');
+  if (!videos || videos.length === 0) {
+    const msg = owner
+      ? 'В этом плейлисте пока нет видео. <a href="#/upload">Загрузите</a> или добавьте из других плейлистов.'
+      : 'В этом плейлисте пока нет видео.';
+    return `<p class="empty-state">${msg}</p>`;
+  }
+  const rows = videos
+    .map((v) => {
+      const thumb = v.thumbnailUrl
+        ? `<img src="${escapeHtml(v.thumbnailUrl)}" alt="" class="channel-table-thumb" width="120" height="68" loading="lazy">`
+        : '<div class="channel-table-thumb channel-table-thumb--placeholder">Нет превью</div>';
+      const desc = (v.description || '').trim();
+      let descHtml;
+      if (owner) {
+        descHtml = desc
+          ? `<span class="channel-table-desc">${escapeHtml(desc)}</span>`
+          : '<span class="channel-table-desc channel-table-desc--placeholder">Добавьте описание</span>';
+      } else {
+        descHtml = desc
+          ? `<span class="channel-table-desc">${escapeHtml(desc)}</span>`
+          : '<span class="muted">—</span>';
+      }
+      const modNote = owner ? renderOwnerVideoNotice(v) : '';
+      const pub = v.publishedAt ? escapeHtml(formatDate(v.publishedAt)) : '—';
+      const comments = num.format(v.commentCount != null ? v.commentCount : 0);
+      const views = num.format(v.viewCount != null ? v.viewCount : 0);
+      const likes = num.format(v.likeCount != null ? v.likeCount : 0);
+      return `<tr>
+        <td class="channel-table-video">
+          <a href="#/watch/${escapeHtml(v.id)}" class="channel-table-video-link">
+            ${thumb}
+            <span class="channel-table-video-text">
+              <span class="channel-table-title">${escapeHtml(v.title)}</span>
+              ${descHtml}
+            </span>
+          </a>
+        </td>
+        ${owner ? `<td class="channel-table-notice">${modNote}</td>` : ''}
+        <td>${escapeHtml(visibilityAccessLabel(v.visibility))}</td>
+        <td class="channel-table-date">${pub}</td>
+        <td class="channel-table-metric">${views}</td>
+        <td class="channel-table-metric">${likes}</td>
+        <td class="channel-table-metric">${comments}</td>
+      </tr>`;
+    })
+    .join('');
+  const noticeHead = owner ? '<th scope="col">Уведомления</th>' : '';
+  return `<div class="channel-table-wrap">
+    <table class="channel-table">
+      <thead>
+        <tr>
+          <th scope="col">Видео</th>
+          ${noticeHead}
+          <th scope="col">Доступ</th>
+          <th scope="col">Дата</th>
+          <th scope="col">Просмотры</th>
+          <th scope="col">Лайки</th>
+          <th scope="col">Комментарии</th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
+  </div>`;
 }
 
 async function renderHome() {
@@ -700,11 +784,11 @@ async function renderPlaylistsLibrary() {
     const playlists = await api(`/channels/${encodeURIComponent(channel.slug)}/playlists`);
     if (!playlists || playlists.length === 0) {
       renderFeedContent(
-        '<h2 class="feed-section-label">Плейлисты</h2><p class="empty-state">Плейлистов пока нет. Создайте их на <a href="#" id="pl-my-channel">своём канале</a>.</p>'
+        '<h2 class="feed-section-label">Плейлисты</h2><p class="empty-state">Плейлистов пока нет. Создайте их в <a href="#/studio" id="pl-my-channel">личном кабинете</a>.</p>'
       );
       document.getElementById('pl-my-channel')?.addEventListener('click', (e) => {
         e.preventDefault();
-        goMyChannel();
+        goChannelStudio();
       });
       return;
     }
@@ -764,7 +848,7 @@ async function createChannelPlaylist(slug, title) {
       method: 'POST',
       body: JSON.stringify({ title: trimmed, visibility: 'PUBLIC' }),
     });
-    await renderChannel(slug);
+    await renderChannelStudio();
   } catch (e) {
     alert(e.message);
   }
@@ -772,94 +856,295 @@ async function createChannelPlaylist(slug, title) {
 
 async function renderChannel(slug) {
   clearWatchPoll();
-  teardownFeedLayout();
-  appEl.innerHTML = '<p class="muted">Загрузка канала…</p>';
+  const content = ensureFeedLayout();
+  content.innerHTML = '<p class="muted">Загрузка канала…</p>';
+  refreshSidebar();
   try {
     const channel = await api(`/channels/${encodeURIComponent(slug)}`);
     const feed = await api(`/channels/${encodeURIComponent(slug)}/videos?page=0&size=24`);
     const playlists = await api(`/channels/${encodeURIComponent(slug)}/playlists`);
     const subs = channel.subscriberCount;
     const subLabel = new Intl.NumberFormat('ru-RU').format(subs) + ' подписчиков';
-    let subscribeBtn = '';
+    const actionParts = [];
     if (!channel.owner) {
-      subscribeBtn = channel.subscribed
+      const subscribeBtn = channel.subscribed
         ? '<button type="button" class="btn-secondary" id="channel-sub-btn">Отписаться</button>'
         : '<button type="button" class="btn-primary" id="channel-sub-btn">Подписаться</button>';
+      actionParts.push(subscribeBtn);
     }
-    appEl.innerHTML = `
+    const playlistSection =
+      playlists && playlists.length > 0
+        ? `<section class="playlist-section">
+            <h2 class="feed-section-label">Плейлисты</h2>
+            <ul class="playlist-list">${playlists
+              .map(
+                (p) =>
+                  `<li><a href="#/playlist/${escapeHtml(p.id)}">${escapeHtml(p.title)}</a>
+                  <span class="muted"> · ${escapeHtml(String(p.videoCount))}</span></li>`
+              )
+              .join('')}</ul>
+          </section>`
+        : '';
+    const videosBlock =
+      !feed.items || feed.items.length === 0
+        ? '<p class="empty-state">На канале пока нет публичных видео.</p>'
+        : `<div class="video-grid video-grid--home">${feed.items.map((v) => renderCard(v)).join('')}</div>`;
+
+    content.innerHTML = `
       <header class="channel-header">
         <h1 class="page-title">${escapeHtml(channel.title)}</h1>
         <p class="card-meta">${escapeHtml(channel.ownerDisplayName || '')} · ${escapeHtml(subLabel)}</p>
         ${channel.description ? `<p class="watch-desc">${escapeHtml(channel.description)}</p>` : ''}
-        <div class="channel-actions">${subscribeBtn}</div>
-      </header>`;
-    const playlistHost = document.createElement('section');
-    playlistHost.className = 'playlist-section';
-    playlistHost.innerHTML = '<h2 class="comments-title">Плейлисты</h2>';
-    if (channel.owner && getToken()) {
-      playlistHost.innerHTML += `
-        <form class="playlist-create-form" id="playlist-create-form">
-          <input type="text" name="title" placeholder="Название плейлиста" maxlength="200" required>
-          <button type="submit" class="btn-secondary">Создать</button>
-        </form>`;
-    }
-    if (!playlists || playlists.length === 0) {
-      playlistHost.innerHTML += '<p class="empty-state">Плейлистов пока нет.</p>';
-    } else {
-      playlistHost.innerHTML += `<ul class="playlist-list">${playlists
-        .map(
-          (p) =>
-            `<li><a href="#/playlist/${escapeHtml(p.id)}">${escapeHtml(p.title)}</a>
-            <span class="muted"> · ${escapeHtml(String(p.videoCount))} видео</span></li>`
-        )
-        .join('')}</ul>`;
-    }
-    appEl.appendChild(playlistHost);
-    const createForm = document.getElementById('playlist-create-form');
-    if (createForm) {
-      createForm.addEventListener('submit', (ev) => {
-        ev.preventDefault();
-        const title = createForm.title.value;
-        createChannelPlaylist(slug, title);
-      });
-    }
+        <div class="channel-actions">${actionParts.join(' ')}</div>
+      </header>
+      ${playlistSection}
+      <section class="channel-public-videos">
+        <h2 class="feed-section-label">Видео</h2>
+        ${videosBlock}
+      </section>`;
 
-    const gridHost = document.createElement('div');
-    gridHost.id = 'channel-videos';
-    appEl.appendChild(gridHost);
-    if (!feed.items || feed.items.length === 0) {
-      const emptyMsg = channel.owner
-        ? 'На канале пока нет готовых видео. <a href="#/upload">Загрузите</a> или дождитесь обработки.'
-        : 'На канале пока нет публичных видео.';
-      gridHost.innerHTML = `<p class="empty-state">${emptyMsg}</p>`;
-    } else {
-      gridHost.className = 'video-grid';
-      if (channel.owner) {
-        gridHost.insertAdjacentHTML(
-          'beforebegin',
-          '<p class="muted channel-videos-hint">Вы видите все свои видео, включая приватные и «по ссылке».</p>'
-        );
-      }
-      gridHost.innerHTML = feed.items.map((v) => renderCard(v, channel.owner)).join('');
-    }
     const subBtn = document.getElementById('channel-sub-btn');
     if (subBtn) {
       subBtn.addEventListener('click', () => toggleChannelSubscription(slug));
     }
+  } catch (e) {
+    content.innerHTML = `<p class="form-error">${escapeHtml(e.message)}</p><a href="#/">На главную</a>`;
+  }
+}
+
+async function renderChannelStudio() {
+  clearWatchPoll();
+  teardownFeedLayout();
+  if (!getToken()) {
+    appEl.innerHTML =
+      '<h1 class="page-title">Личный кабинет</h1><p class="empty-state">Войдите, чтобы управлять каналом. <button type="button" class="btn-primary" id="studio-open-auth">Войти</button></p>';
+    document.getElementById('studio-open-auth')?.addEventListener('click', openAuth);
+    return;
+  }
+  appEl.innerHTML = '<p class="muted">Загрузка…</p>';
+  try {
+  const me = await api('/me/channel');
+  const slug = me.slug;
+  const channel = await api(`/channels/${encodeURIComponent(slug)}`);
+  if (!channel.owner) {
+    appEl.innerHTML =
+      '<h1 class="page-title">Личный кабинет</h1><p class="empty-state">Доступно только владельцу канала.</p>';
+    return;
+  }
+  const feed = await api(`/channels/${encodeURIComponent(slug)}/videos?page=0&size=50`);
+  const playlists = await api(`/channels/${encodeURIComponent(slug)}/playlists`);
+  const subs = channel.subscriberCount;
+  const subLabel = new Intl.NumberFormat('ru-RU').format(subs) + ' подписчиков';
+  const allCount = feed.totalElements != null ? feed.totalElements : (feed.items || []).length;
+  let currentVideos = feed.items || [];
+
+  const paintVideoTable = () => {
+    const host = document.getElementById('channel-videos-panel');
+    if (!host) return;
+    host.innerHTML = renderChannelVideoTable(currentVideos, { owner: true });
+  };
+
+  const setActivePlaylist = (playlistId) => {
+    document.querySelectorAll('.channel-pl-item').forEach((el) => {
+      el.classList.toggle('channel-pl-item--active', el.dataset.playlistId === playlistId);
+    });
+  };
+
+  const selectPlaylist = async (playlistId) => {
+    setActivePlaylist(playlistId);
+    const panel = document.getElementById('channel-videos-panel');
+    if (panel) {
+      panel.innerHTML = '<p class="muted">Загрузка видео…</p>';
+    }
+    try {
+      if (playlistId === 'all') {
+        const page = await api(`/channels/${encodeURIComponent(slug)}/videos?page=0&size=50`);
+        currentVideos = page.items || [];
+      } else {
+        const pl = await api(`/playlists/${playlistId}`);
+        currentVideos = pl.items || [];
+      }
+      paintVideoTable();
+    } catch (err) {
+      if (panel) {
+        panel.innerHTML = `<p class="form-error">${escapeHtml(err.message)}</p>`;
+      }
+    }
+  };
+
+  const playlistItems = (playlists || [])
+    .map(
+      (p) => `<li>
+          <button type="button" class="channel-pl-item" data-playlist-id="${escapeHtml(p.id)}">
+            <span class="channel-pl-title">${escapeHtml(p.title)}</span>
+            <span class="channel-pl-count">${escapeHtml(String(p.videoCount ?? 0))}</span>
+          </button>
+        </li>`
+    )
+    .join('');
+
+  const channelDesc = (channel.description || '').trim();
+  const channelDescView = channelDesc
+    ? `<p class="studio-channel-desc" id="studio-channel-desc">${escapeHtml(channelDesc)}</p>`
+    : '<p class="studio-channel-desc studio-channel-desc--empty muted" id="studio-channel-desc">Описание не добавлено</p>';
+
+  appEl.innerHTML = `
+      <header class="channel-header channel-studio-page-header">
+        <h1 class="page-title">Личный кабинет</h1>
+      </header>
+      <section class="studio-about">
+        <div id="channel-profile-view" class="studio-profile-view">
+          <div class="studio-profile-title-row">
+            <h2 class="studio-channel-title" id="studio-channel-title">${escapeHtml(channel.title)}</h2>
+            <span class="studio-channel-subs card-meta">${escapeHtml(subLabel)}</span>
+            <button type="button" class="btn-text studio-profile-edit" id="channel-profile-edit">Редактировать</button>
+          </div>
+          <h3 class="studio-about-label">О канале</h3>
+          ${channelDescView}
+        </div>
+        <form class="studio-profile-form" id="channel-profile-form" hidden>
+          <label class="field">
+            <span class="field-label">Название канала</span>
+            <input type="text" name="title" maxlength="200" required value="${escapeHtml(channel.title)}">
+          </label>
+          <label class="field">
+            <span class="field-label">Описание</span>
+            <textarea name="description" rows="4" maxlength="5000" placeholder="Расскажите о канале">${escapeHtml(channel.description || '')}</textarea>
+          </label>
+          <div class="studio-profile-actions">
+            <button type="submit" class="btn-primary" id="channel-profile-save">Сохранить</button>
+            <button type="button" class="btn-text" id="channel-profile-cancel">Отмена</button>
+            <p class="form-error" id="channel-profile-error" hidden></p>
+          </div>
+        </form>
+      </section>
+      <div class="channel-studio channel-studio--page">
+        <aside class="channel-studio-nav" aria-label="Плейлисты канала">
+          <form class="playlist-create-form channel-pl-create" id="playlist-create-form">
+            <input type="text" name="title" placeholder="Название плейлиста" maxlength="200" required>
+            <button type="submit" class="btn-secondary">Создать</button>
+          </form>
+          <ul class="channel-pl-list">
+            <li>
+              <button type="button" class="channel-pl-item channel-pl-item--active" data-playlist-id="all">
+                <span class="channel-pl-title">Все</span>
+                <span class="channel-pl-count">${escapeHtml(String(allCount))}</span>
+              </button>
+            </li>
+            ${playlistItems}
+          </ul>
+        </aside>
+        <div class="channel-studio-videos" id="channel-videos-panel">
+          ${renderChannelVideoTable(currentVideos, { owner: true })}
+        </div>
+      </div>`;
+
+  appEl.querySelectorAll('.channel-pl-item').forEach((btn) => {
+    btn.addEventListener('click', () => selectPlaylist(btn.dataset.playlistId));
+  });
+
+  const createForm = document.getElementById('playlist-create-form');
+  if (createForm) {
+    createForm.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      createChannelPlaylist(slug, createForm.title.value);
+    });
+  }
+
+  const profileView = document.getElementById('channel-profile-view');
+  const profileForm = document.getElementById('channel-profile-form');
+  const profileError = document.getElementById('channel-profile-error');
+  const profileSave = document.getElementById('channel-profile-save');
+  const profileEdit = document.getElementById('channel-profile-edit');
+  const profileCancel = document.getElementById('channel-profile-cancel');
+
+  const syncProfileView = (title, description) => {
+    const titleEl = document.getElementById('studio-channel-title');
+    const descEl = document.getElementById('studio-channel-desc');
+    if (titleEl) {
+      titleEl.textContent = title;
+    }
+    if (descEl) {
+      const d = (description || '').trim();
+      descEl.textContent = d || 'Описание не добавлено';
+      descEl.classList.toggle('studio-channel-desc--empty', !d);
+      descEl.classList.toggle('muted', !d);
+    }
+  };
+
+  const setProfileEditing = (editing) => {
+    if (profileView) {
+      profileView.hidden = editing;
+    }
+    if (profileForm) {
+      profileForm.hidden = !editing;
+    }
+    if (profileError) {
+      profileError.hidden = true;
+    }
+  };
+
+  if (profileEdit && profileForm) {
+    profileEdit.addEventListener('click', () => {
+      const titleEl = document.getElementById('studio-channel-title');
+      const descEl = document.getElementById('studio-channel-desc');
+      profileForm.title.value = titleEl ? titleEl.textContent : channel.title;
+      const descText =
+        descEl && !descEl.classList.contains('studio-channel-desc--empty') ? descEl.textContent : '';
+      profileForm.description.value = descText;
+      setProfileEditing(true);
+    });
+  }
+
+  profileCancel?.addEventListener('click', () => setProfileEditing(false));
+
+  if (profileForm) {
+    profileForm.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      profileError.hidden = true;
+      profileSave.disabled = true;
+      const title = profileForm.title.value.trim();
+      const description = profileForm.description.value.trim();
+      try {
+        await api('/me/channel', {
+          method: 'PATCH',
+          body: JSON.stringify({ title, description }),
+        });
+        syncProfileView(title, description);
+        setProfileEditing(false);
+        showToast('Данные канала сохранены.', 'success');
+      } catch (err) {
+        profileError.textContent = err.message;
+        profileError.hidden = false;
+      } finally {
+        profileSave.disabled = false;
+      }
+    });
+  }
   } catch (e) {
     appEl.innerHTML = `<p class="form-error">${escapeHtml(e.message)}</p><a href="#/">На главную</a>`;
   }
 }
 
 async function moderatePublication(videoId, action) {
-  const note =
-    action === 'APPROVE'
-      ? 'Одобрено модератором'
-      : window.prompt('Причина отклонения (необязательно):', '') || 'Отклонено модератором';
+  let note;
+  if (action === 'APPROVE') {
+    note = null;
+  } else {
+    const input = window.prompt('Сообщение автору видео (обязательно):', '');
+    if (input === null) return;
+    note = input.trim();
+    if (!note) {
+      alert('Укажите сообщение при отклонении.');
+      return;
+    }
+  }
   try {
     await api(`/moderation/videos/${videoId}`, {
       method: 'PATCH',
-      body: JSON.stringify({ action, resolutionNote: note }),
+      body: JSON.stringify(
+        action === 'APPROVE' ? { action } : { action, resolutionNote: note }
+      ),
     });
     await renderModeration();
   } catch (e) {
@@ -1314,7 +1599,7 @@ async function refreshPlaylistAddUi(detail) {
       select.hidden = true;
       btn.hidden = true;
       hint.hidden = false;
-      hint.innerHTML = `Сначала <a href="#/channel/${escapeHtml(detail.channelSlug)}">создайте плейлист</a> на канале.`;
+      hint.innerHTML = `Сначала <a href="#/studio">создайте плейлист</a> в личном кабинете.`;
       return;
     }
 
@@ -2130,6 +2415,7 @@ function route() {
   else if (r.name === 'liked') renderLiked();
   else if (r.name === 'playlists') renderPlaylistsLibrary();
   else if (r.name === 'channel') renderChannel(r.slug);
+  else if (r.name === 'studio') renderChannelStudio();
   else if (r.name === 'moderation') renderModeration();
   else if (r.name === 'admin') renderAdmin();
   else if (r.name === 'playlist') renderPlaylist(r.id);

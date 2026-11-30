@@ -11,6 +11,7 @@ import com.youtubeclone.repository.VideoRepository;
 import com.youtubeclone.web.dto.ChannelResponse;
 import com.youtubeclone.web.dto.PagedResponse;
 import com.youtubeclone.web.dto.SubscribedChannelResponse;
+import com.youtubeclone.web.dto.UpdateChannelRequest;
 import com.youtubeclone.web.dto.VideoCardResponse;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -61,6 +62,11 @@ public class MeService {
         ChannelEntity channel = channelRepository.findByUserId(userId)
                 .orElseThrow(() -> new ServiceException(HttpStatus.NOT_FOUND, "Канал не найден"));
         return channelService.getChannel(channel.getSlug(), Optional.of(userId));
+    }
+
+    @Transactional
+    public ChannelResponse updateMyChannel(UUID userId, UpdateChannelRequest request) {
+        return channelService.updateOwnedChannel(userId, request);
     }
 
     @Transactional(readOnly = true)

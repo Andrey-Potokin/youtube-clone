@@ -5,12 +5,14 @@ import com.youtubeclone.domain.channel.SubscriptionEntity;
 import com.youtubeclone.domain.user.UserEntity;
 import com.youtubeclone.domain.video.VideoEntity;
 import com.youtubeclone.repository.ChannelRepository;
+import com.youtubeclone.repository.CommentRepository;
 import com.youtubeclone.repository.SubscriptionRepository;
 import com.youtubeclone.repository.UserRepository;
 import com.youtubeclone.repository.VideoRepository;
 import com.youtubeclone.web.dto.ChannelResponse;
 import com.youtubeclone.web.dto.PagedResponse;
 import com.youtubeclone.web.dto.SubscriptionStateResponse;
+import com.youtubeclone.web.dto.UpdateChannelRequest;
 import com.youtubeclone.web.dto.VideoCardResponse;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -18,8 +20,11 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 public class ChannelService {
@@ -28,6 +33,7 @@ public class ChannelService {
     private final SubscriptionRepository subscriptionRepository;
     private final UserRepository userRepository;
     private final VideoRepository videoRepository;
+    private final CommentRepository commentRepository;
     private final VideoService videoService;
 
     public ChannelService(
@@ -35,12 +41,14 @@ public class ChannelService {
             SubscriptionRepository subscriptionRepository,
             UserRepository userRepository,
             VideoRepository videoRepository,
+            CommentRepository commentRepository,
             VideoService videoService
     ) {
         this.channelRepository = channelRepository;
         this.subscriptionRepository = subscriptionRepository;
         this.userRepository = userRepository;
         this.videoRepository = videoRepository;
+        this.commentRepository = commentRepository;
         this.videoService = videoService;
     }
 
@@ -58,10 +66,32 @@ public class ChannelService {
         Page<VideoEntity> videos = owner
                 ? videoRepository.findOwnerChannelVideos(channel.getId(), PageRequest.of(page, safeSize))
                 : videoRepository.findPublicChannelVideos(channel.getId(), PageRequest.of(page, safeSize));
-        var items = videos.getContent().stream()
-                .map(videoService::toCard)
+        List<VideoEntity> videoList = videos.getContent();
+        if (owner) {
+            Map<UUID, Long> commentCounts = commentCountsByVideoIds(videoList);
+            var items = videoList.stream()
+                    .map(v -> videoService.toCard(
+                            v,
+                            v.getModerationNote(),
+                            commentCounts.getOrDefault(v.getId(), 0L)))
+                    .toList();
+            return new PagedResponse<>(items, page, safeSize, videos.getTotalElements(), videos.getTotalPages());
+        }
+        Map<UUID, Long> commentCounts = commentCountsByVideoIds(videoList);
+        var items = videoList.stream()
+                .map(v -> videoService.toCard(v, null, commentCounts.getOrDefault(v.getId(), 0L)))
                 .toList();
         return new PagedResponse<>(items, page, safeSize, videos.getTotalElements(), videos.getTotalPages());
+    }
+
+    private Map<UUID, Long> commentCountsByVideoIds(List<VideoEntity> videos) {
+        if (videos.isEmpty()) {
+            return Map.of();
+        }
+        List<UUID> ids = videos.stream().map(VideoEntity::getId).toList();
+        return commentRepository.countVisibleByVideoIds(ids).stream()
+                .collect(Collectors.toMap(CommentRepository.CommentCountByVideo::getVideoId,
+                        CommentRepository.CommentCountByVideo::getCommentCount));
     }
 
     @Transactional(readOnly = true)
@@ -71,6 +101,23 @@ public class ChannelService {
                 .map(id -> subscriptionRepository.existsBySubscriberIdAndChannelId(id, channel.getId()))
                 .orElse(false);
         return new SubscriptionStateResponse(subscribed, subscriptionRepository.countByChannelId(channel.getId()));
+    }
+
+    @Transactional
+    public ChannelResponse updateOwnedChannel(UUID userId, UpdateChannelRequest request) {
+        ChannelEntity channel = channelRepository.findByUserId(userId)
+                .orElseThrow(() -> new ServiceException(HttpStatus.NOT_FOUND, "Канал не найден"));
+        String title = request.title().trim();
+        if (title.isEmpty()) {
+            throw new ServiceException(HttpStatus.BAD_REQUEST, "Укажите название канала");
+        }
+        channel.setTitle(title);
+        if (request.description() != null) {
+            String desc = request.description().trim();
+            channel.setDescription(desc.isEmpty() ? null : desc);
+        }
+        channelRepository.save(channel);
+        return toChannelResponse(channel, Optional.of(userId));
     }
 
     @Transactional

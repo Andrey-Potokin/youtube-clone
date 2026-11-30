@@ -5,8 +5,12 @@ import com.youtubeclone.service.MeService;
 import com.youtubeclone.web.dto.ChannelResponse;
 import com.youtubeclone.web.dto.PagedResponse;
 import com.youtubeclone.web.dto.SubscribedChannelResponse;
+import com.youtubeclone.web.dto.UpdateChannelRequest;
 import com.youtubeclone.web.dto.VideoCardResponse;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -28,6 +32,12 @@ public class MeController {
     ChannelResponse myChannel() {
         UUID userId = SecurityUtils.requireCurrentUserId();
         return meService.myChannel(userId);
+    }
+
+    @PatchMapping("/channel")
+    ChannelResponse updateMyChannel(@Valid @RequestBody UpdateChannelRequest request) {
+        UUID userId = SecurityUtils.requireCurrentUserId();
+        return meService.updateMyChannel(userId, request);
     }
 
     @GetMapping("/subscriptions")

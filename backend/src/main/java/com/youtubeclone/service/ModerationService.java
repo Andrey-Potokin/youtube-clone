@@ -184,7 +184,12 @@ public class ModerationService {
                 .orElseThrow(() -> new ServiceException(HttpStatus.NOT_FOUND, "Видео не найдено"));
         switch (request.action()) {
             case "APPROVE" -> videoService.approveVideo(videoId);
-            case "REJECT" -> videoService.rejectVideo(videoId);
+            case "REJECT" -> {
+                if (request.resolutionNote() == null || request.resolutionNote().isBlank()) {
+                    throw new ServiceException(HttpStatus.BAD_REQUEST, "Укажите сообщение при отклонении");
+                }
+                videoService.rejectVideo(videoId, request.resolutionNote().trim());
+            }
             default -> throw new ServiceException(HttpStatus.BAD_REQUEST, "Неизвестное действие");
         }
     }

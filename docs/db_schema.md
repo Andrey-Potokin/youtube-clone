@@ -100,6 +100,7 @@ erDiagram
 | `created_at` | `TIMESTAMPTZ` NOT NULL DEFAULT `now()` | |
 | `updated_at` | `TIMESTAMPTZ` NOT NULL DEFAULT `now()` | |
 | `deleted_at` | `TIMESTAMPTZ` | soft delete |
+| `moderation_note` | `TEXT` | сообщение модератора при отклонении (`REJECTED`) |
 
 **Ограничения:** при `status = READY` поля `object_key`, `published_at` обязательны
 (проверка на уровне сервиса или `CHECK` с осторожностью).

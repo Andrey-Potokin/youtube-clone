@@ -62,6 +62,9 @@ public class VideoEntity {
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
+    @Column(name = "moderation_note", columnDefinition = "TEXT")
+    private String moderationNote;
+
     @PrePersist
     void onCreate() {
         if (id == null) {
@@ -191,5 +194,13 @@ public class VideoEntity {
 
     public void setDeletedAt(Instant deletedAt) {
         this.deletedAt = deletedAt;
+    }
+
+    public String getModerationNote() {
+        return moderationNote;
+    }
+
+    public void setModerationNote(String moderationNote) {
+        this.moderationNote = moderationNote;
     }
 }
