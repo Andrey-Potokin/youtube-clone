@@ -181,6 +181,10 @@ public class VideoEntity {
         this.publishedAt = publishedAt;
     }
 
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
     public Instant getDeletedAt() {
         return deletedAt;
     }

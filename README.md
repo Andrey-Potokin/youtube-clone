@@ -54,6 +54,8 @@ docker-compose. Стек заменён с Python + FastAPI на Java по со�
 | ------- | ------ | -------- |
 | `POST` | `/api/v1/videos/uploads` | JWT — presigned PUT в MinIO |
 | `POST` | `/api/v1/videos/{id}/upload/complete` | JWT — владелец канала |
+| `POST` | `/api/v1/videos/{id}/thumbnail/upload` | JWT — presigned PUT для превью (JPEG/PNG) |
+| `POST` | `/api/v1/videos/{id}/thumbnail/complete` | JWT — подтвердить загрузку превью |
 | `GET` | `/api/v1/videos` | публичная лента (`READY` + `PUBLIC`) |
 | `GET` | `/api/v1/videos/{id}` | по visibility / владельцу |
 | `GET` | `/api/v1/videos/{id}/playback` | presigned GET (без счётчика) |
@@ -65,6 +67,8 @@ docker-compose. Стек заменён с Python + FastAPI на Java по со�
 | `GET/PUT` | `/api/v1/channels/{slug}/subscription` | состояние / подписка (JWT для PUT) |
 | `GET` | `/api/v1/channels/{slug}/videos` | видео канала |
 | `POST` | `/api/v1/videos/{id}/reports` | жалоба на видео (JWT) |
+| `GET` | `/api/v1/moderation/videos` | очередь публикаций `PENDING_MODERATION` (MODERATOR, ADMIN) |
+| `PATCH` | `/api/v1/moderation/videos/{id}` | одобрить (`APPROVE`) или отклонить (`REJECT`) |
 | `GET` | `/api/v1/moderation/reports` | очередь жалоб (MODERATOR, ADMIN) |
 | `PATCH` | `/api/v1/moderation/reports/{id}` | скрыть видео или отклонить жалобу |
 | `PATCH` | `/api/v1/moderation/comments/{id}` | скрыть комментарий |
@@ -88,7 +92,7 @@ docker-compose. Стек заменён с Python + FastAPI на Java по со�
 | `UNLISTED` (по ссылке) | нет | любой, у кого есть URL |
 | `PRIVATE` | нет | владелец в «Моём канале»; плюс пользователи из `video_acl` — блок «Доступные вам» на главной |
 
-Поток: инициация → загрузка MP4 в MinIO → `upload/complete` → worker (FFmpeg превью) → `status=READY` → лайк и комментарий на странице просмотра.
+Поток: инициация → опционально превью (JPEG/PNG) → загрузка MP4 → `upload/complete` → worker (превью из первого кадра, если своё не загружено) → `PENDING_MODERATION` → модератор одобряет → `READY` → лайк и комментарий на странице просмотра.
 Фронт: «Пожаловаться» на просмотре; пункт «Модерация» в шапке для `mod@` / `admin@`.
 Плейлисты: создать на странице своего канала, затем на **своём** видео — «В плейлист».
 

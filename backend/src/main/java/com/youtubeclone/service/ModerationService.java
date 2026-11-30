@@ -10,8 +10,11 @@ import com.youtubeclone.repository.CommentRepository;
 import com.youtubeclone.repository.ReportRepository;
 import com.youtubeclone.repository.UserRepository;
 import com.youtubeclone.repository.VideoRepository;
+import com.youtubeclone.storage.ObjectStorageService;
 import com.youtubeclone.web.dto.CreateReportRequest;
+import com.youtubeclone.web.dto.ModerateVideoRequest;
 import com.youtubeclone.web.dto.ModerationReportResponse;
+import com.youtubeclone.web.dto.ModerationVideoResponse;
 import com.youtubeclone.web.dto.PagedResponse;
 import com.youtubeclone.web.dto.ReportCreatedResponse;
 import com.youtubeclone.web.dto.ResolveReportRequest;
@@ -42,6 +45,8 @@ public class ModerationService {
     private final UserRepository userRepository;
     private final ChannelRepository channelRepository;
     private final CommentRepository commentRepository;
+    private final VideoService videoService;
+    private final ObjectStorageService objectStorageService;
 
     public ModerationService(
             ReportRepository reportRepository,
@@ -49,7 +54,9 @@ public class ModerationService {
             VideoAccessService videoAccessService,
             UserRepository userRepository,
             ChannelRepository channelRepository,
-            CommentRepository commentRepository
+            CommentRepository commentRepository,
+            VideoService videoService,
+            ObjectStorageService objectStorageService
     ) {
         this.reportRepository = reportRepository;
         this.videoRepository = videoRepository;
@@ -57,6 +64,8 @@ public class ModerationService {
         this.userRepository = userRepository;
         this.channelRepository = channelRepository;
         this.commentRepository = commentRepository;
+        this.videoService = videoService;
+        this.objectStorageService = objectStorageService;
     }
 
     @Transactional
@@ -150,6 +159,36 @@ public class ModerationService {
         commentRepository.save(comment);
     }
 
+    @Transactional(readOnly = true)
+    public PagedResponse<ModerationVideoResponse> listPendingVideos(int page, int size) {
+        int safeSize = Math.min(Math.max(size, 1), 50);
+        Page<VideoEntity> videos = videoRepository.findModerationQueue(
+                "PENDING_MODERATION",
+                PageRequest.of(page, safeSize)
+        );
+        if (videos.isEmpty()) {
+            return new PagedResponse<>(java.util.List.of(), page, safeSize, 0, 0);
+        }
+        Set<UUID> channelIds = videos.getContent().stream().map(VideoEntity::getChannelId).collect(Collectors.toSet());
+        Map<UUID, ChannelEntity> channels = channelRepository.findAllById(channelIds).stream()
+                .collect(Collectors.toMap(ChannelEntity::getId, Function.identity()));
+        var items = videos.getContent().stream()
+                .map(v -> toModerationVideo(v, channels))
+                .toList();
+        return new PagedResponse<>(items, page, safeSize, videos.getTotalElements(), videos.getTotalPages());
+    }
+
+    @Transactional
+    public void moderateVideo(UUID moderatorId, UUID videoId, ModerateVideoRequest request) {
+        VideoEntity video = videoRepository.findActiveById(videoId)
+                .orElseThrow(() -> new ServiceException(HttpStatus.NOT_FOUND, "Видео не найдено"));
+        switch (request.action()) {
+            case "APPROVE" -> videoService.approveVideo(videoId);
+            case "REJECT" -> videoService.rejectVideo(videoId);
+            default -> throw new ServiceException(HttpStatus.BAD_REQUEST, "Неизвестное действие");
+        }
+    }
+
     private static ModerationReportResponse toModerationReport(
             ReportEntity report,
             Map<UUID, VideoEntity> videos,
@@ -177,6 +216,22 @@ public class ModerationService {
                 report.getReason(),
                 report.getStatus(),
                 report.getCreatedAt()
+        );
+    }
+
+    private ModerationVideoResponse toModerationVideo(VideoEntity video, Map<UUID, ChannelEntity> channels) {
+        ChannelEntity channel = channels.get(video.getChannelId());
+        String thumbnailUrl = video.getThumbnailKey() != null
+                ? objectStorageService.presignedGetUrl(video.getThumbnailKey())
+                : null;
+        return new ModerationVideoResponse(
+                video.getId(),
+                video.getTitle(),
+                channel != null ? channel.getTitle() : null,
+                channel != null ? channel.getSlug() : null,
+                thumbnailUrl,
+                video.getVisibility(),
+                video.getCreatedAt()
         );
     }
 }

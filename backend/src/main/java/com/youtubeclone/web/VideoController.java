@@ -4,6 +4,8 @@ import com.youtubeclone.security.SecurityUtils;
 import com.youtubeclone.service.VideoService;
 import com.youtubeclone.web.dto.InitiateUploadRequest;
 import com.youtubeclone.web.dto.InitiateUploadResponse;
+import com.youtubeclone.web.dto.ThumbnailUploadRequest;
+import com.youtubeclone.web.dto.ThumbnailUploadResponse;
 import com.youtubeclone.web.dto.PagedResponse;
 import com.youtubeclone.web.dto.PlaybackResponse;
 import com.youtubeclone.web.dto.VideoCardResponse;
@@ -42,6 +44,21 @@ public class VideoController {
     VideoDetailResponse completeUpload(@PathVariable UUID videoId) {
         UUID userId = SecurityUtils.requireCurrentUserId();
         return videoService.completeUpload(userId, videoId);
+    }
+
+    @PostMapping("/{videoId}/thumbnail/upload")
+    ThumbnailUploadResponse initiateThumbnailUpload(
+            @PathVariable UUID videoId,
+            @Valid @RequestBody ThumbnailUploadRequest request
+    ) {
+        UUID userId = SecurityUtils.requireCurrentUserId();
+        return videoService.initiateThumbnailUpload(userId, videoId, request);
+    }
+
+    @PostMapping("/{videoId}/thumbnail/complete")
+    VideoDetailResponse completeThumbnailUpload(@PathVariable UUID videoId) {
+        UUID userId = SecurityUtils.requireCurrentUserId();
+        return videoService.completeThumbnailUpload(userId, videoId);
     }
 
     @GetMapping

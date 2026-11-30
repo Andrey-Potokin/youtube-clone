@@ -851,6 +851,22 @@ async function renderChannel(slug) {
   }
 }
 
+async function moderatePublication(videoId, action) {
+  const note =
+    action === 'APPROVE'
+      ? 'Одобрено модератором'
+      : window.prompt('Причина отклонения (необязательно):', '') || 'Отклонено модератором';
+  try {
+    await api(`/moderation/videos/${videoId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ action, resolutionNote: note }),
+    });
+    await renderModeration();
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
 async function renderModeration() {
   clearWatchPoll();
   teardownFeedLayout();
@@ -859,16 +875,36 @@ async function renderModeration() {
       '<h1 class="page-title">Модерация</h1><p class="empty-state">Доступ только для модераторов и администраторов.</p>';
     return;
   }
-  appEl.innerHTML = '<p class="muted">Загрузка жалоб…</p>';
+  appEl.innerHTML = '<p class="muted">Загрузка…</p>';
   try {
-    const page = await api('/moderation/reports?status=OPEN&page=0&size=50');
-  const items = page.items || [];
-    if (items.length === 0) {
-      appEl.innerHTML =
-        '<h1 class="page-title">Модерация</h1><p class="empty-state">Нет открытых жалоб.</p>';
-      return;
-    }
-    const rows = items
+    const [pendingPage, reportsPage] = await Promise.all([
+      api('/moderation/videos?page=0&size=50'),
+      api('/moderation/reports?status=OPEN&page=0&size=50'),
+    ]);
+    const pending = pendingPage.items || [];
+    const reportItems = reportsPage.items || [];
+
+    const pendingRows = pending
+      .map(
+        (v) => `
+      <tr data-video-id="${escapeHtml(v.id)}">
+        <td>
+          ${v.thumbnailUrl ? `<img src="${escapeHtml(v.thumbnailUrl)}" alt="" class="mod-thumb" width="120">` : '<span class="muted">—</span>'}
+        </td>
+        <td>
+          <a href="#/watch/${escapeHtml(v.id)}">${escapeHtml(v.title)}</a><br>
+          <span class="muted">${escapeHtml(v.channelTitle || '')}</span>
+        </td>
+        <td>${escapeHtml(v.visibility || '')}</td>
+        <td class="mod-actions">
+          <button type="button" class="btn-primary btn-approve-video" data-id="${escapeHtml(v.id)}">Одобрить</button>
+          <button type="button" class="btn-secondary btn-reject-video" data-id="${escapeHtml(v.id)}">Отклонить</button>
+        </td>
+      </tr>`
+      )
+      .join('');
+
+    const reportRows = reportItems
       .map(
         (r) => `
       <tr data-report-id="${escapeHtml(r.id)}">
@@ -878,19 +914,49 @@ async function renderModeration() {
         <td class="mod-reason">${escapeHtml(r.reason)}</td>
         <td class="mod-actions">
           <button type="button" class="btn-secondary btn-hide-video" data-id="${escapeHtml(r.id)}">Скрыть видео</button>
-          <button type="button" class="btn-text btn-dismiss-report" data-id="${escapeHtml(r.id)}">Отклонить</button>
+          <button type="button" class="btn-text btn-dismiss-report" data-id="${escapeHtml(r.id)}">Отклонить жалобу</button>
         </td>
       </tr>`
       )
       .join('');
-    appEl.innerHTML = `
-      <h1 class="page-title">Модерация — открытые жалобы</h1>
-      <div class="mod-table-wrap">
+
+  const pendingSection =
+      pending.length === 0
+        ? '<p class="empty-state">Нет видео, ожидающих публикации.</p>'
+        : `<div class="mod-table-wrap">
         <table class="mod-table">
-          <thead><tr><th>Видео</th><th>Автор жалобы</th><th>Причина</th><th>Действия</th></tr></thead>
-          <tbody>${rows}</tbody>
+          <thead><tr><th>Превью</th><th>Видео</th><th>Видимость</th><th>Действия</th></tr></thead>
+          <tbody>${pendingRows}</tbody>
         </table>
       </div>`;
+
+    const reportsSection =
+      reportItems.length === 0
+        ? '<p class="empty-state">Нет открытых жалоб.</p>'
+        : `<div class="mod-table-wrap">
+        <table class="mod-table">
+          <thead><tr><th>Видео</th><th>Автор жалобы</th><th>Причина</th><th>Действия</th></tr></thead>
+          <tbody>${reportRows}</tbody>
+        </table>
+      </div>`;
+
+    appEl.innerHTML = `
+      <h1 class="page-title">Модерация</h1>
+      <section class="mod-section">
+        <h2 class="mod-section-title">Очередь публикаций</h2>
+        ${pendingSection}
+      </section>
+      <section class="mod-section">
+        <h2 class="mod-section-title">Открытые жалобы</h2>
+        ${reportsSection}
+      </section>`;
+
+    appEl.querySelectorAll('.btn-approve-video').forEach((btn) => {
+      btn.addEventListener('click', () => moderatePublication(btn.dataset.id, 'APPROVE'));
+    });
+    appEl.querySelectorAll('.btn-reject-video').forEach((btn) => {
+      btn.addEventListener('click', () => moderatePublication(btn.dataset.id, 'REJECT'));
+    });
     appEl.querySelectorAll('.btn-hide-video').forEach((btn) => {
       btn.addEventListener('click', () => resolveReport(btn.dataset.id, 'HIDE_VIDEO'));
     });
@@ -1042,6 +1108,18 @@ async function toggleChannelSubscription(slug) {
   }
 }
 
+function formatVideoStatus(status) {
+  const map = {
+    UPLOADING: 'Загрузка',
+    PROCESSING: 'Обработка',
+    PENDING_MODERATION: 'На модерации',
+    REJECTED: 'Отклонено',
+    FAILED: 'Ошибка',
+    HIDDEN: 'Скрыто',
+  };
+  return map[status] || status;
+}
+
 function renderCard(v, showVisibility = false) {
   const thumb = v.thumbnailUrl
     ? `<img src="${escapeHtml(v.thumbnailUrl)}" alt="" loading="lazy">`
@@ -1062,7 +1140,9 @@ function renderCard(v, showVisibility = false) {
         </div>
       </a>
       <p class="card-meta card-meta-footer">${channelPart} · ${escapeHtml(formatViews(v.viewCount))}${
-    v.status && v.status !== 'READY' ? ` · <span class="status-pill">${escapeHtml(v.status)}</span>` : ''
+    v.status && v.status !== 'READY'
+      ? ` · <span class="status-pill">${escapeHtml(formatVideoStatus(v.status))}</span>`
+      : ''
   }${vis}</p>
     </article>`;
 }
@@ -1086,7 +1166,7 @@ async function renderWatch(videoId) {
   try {
     const detail = await api(`/videos/${videoId}`);
     await paintWatchPage(detail, { fullRender: !sameReadyPage });
-    if (detail.status === 'PROCESSING' || detail.status === 'UPLOADING') {
+    if (detail.status === 'PROCESSING' || detail.status === 'UPLOADING' || detail.status === 'PENDING_MODERATION') {
       watchPollTimer = setInterval(() => refreshWatchState(videoId), 4000);
     }
   } catch (e) {
@@ -1103,7 +1183,12 @@ async function refreshWatchState(videoId) {
     const detail = await api(`/videos/${videoId}`);
     const sameStatus =
       watchPageState.videoId === detail.id && watchPageState.status === detail.status;
-    if (sameStatus && (detail.status === 'PROCESSING' || detail.status === 'UPLOADING')) {
+    if (
+      sameStatus &&
+      (detail.status === 'PROCESSING' ||
+        detail.status === 'UPLOADING' ||
+        detail.status === 'PENDING_MODERATION')
+    ) {
       patchWatchMeta(detail);
       return;
     }
@@ -1127,6 +1212,10 @@ function watchStatusBannerText(detail) {
       return 'Загрузка ещё не завершена. Подождите немного — страница обновится сама.';
     case 'PROCESSING':
       return 'Готовим видео к просмотру. Это займёт немного времени — обновим страницу автоматически.';
+    case 'PENDING_MODERATION':
+      return 'Видео на модерации. После одобрения оно появится в ленте (если публичное).';
+    case 'REJECTED':
+      return 'Публикация отклонена модератором.';
     case 'FAILED':
       return 'Не удалось обработать видео. Попробуйте загрузить файл ещё раз.';
     default:
@@ -1599,7 +1688,11 @@ function renderPlayerArea(detail, playbackUrl, errorMessage) {
     p.className = 'form-error';
     p.textContent = errorMessage;
     wrap.appendChild(p);
-  } else if (detail.status === 'PROCESSING' || detail.status === 'UPLOADING') {
+  } else if (
+    detail.status === 'PROCESSING' ||
+    detail.status === 'UPLOADING' ||
+    detail.status === 'PENDING_MODERATION'
+  ) {
     const p = document.createElement('p');
     p.className = 'thumb-placeholder';
     p.id = 'watch-processing-msg';
@@ -1734,6 +1827,92 @@ async function paintWatchPage(detail, options = { fullRender: true }) {
   }
 }
 
+let uploadChannelSlug = null;
+
+function appendUploadPlaylistOption(playlist, selectIt = false) {
+  const select = document.getElementById('upload-playlist-select');
+  if (!select || !playlist?.id) return;
+  const exists = [...select.options].some((o) => o.value === playlist.id);
+  if (!exists) {
+    const opt = document.createElement('option');
+    opt.value = playlist.id;
+    opt.textContent = playlist.title;
+    select.appendChild(opt);
+  }
+  if (selectIt) {
+    select.value = playlist.id;
+  }
+}
+
+async function createPlaylistOnUpload(title) {
+  if (!uploadChannelSlug) {
+    throw new Error('Не удалось определить канал');
+  }
+  const trimmed = (title || '').trim();
+  if (!trimmed) return null;
+  return api(`/channels/${encodeURIComponent(uploadChannelSlug)}/playlists`, {
+    method: 'POST',
+    body: JSON.stringify({ title: trimmed, visibility: 'PUBLIC' }),
+  });
+}
+
+async function loadUploadPlaylists() {
+  const select = document.getElementById('upload-playlist-select');
+  if (!select) return;
+  uploadChannelSlug = null;
+  try {
+    const channel = await api('/me/channel');
+    uploadChannelSlug = channel.slug;
+    const playlists = await api(`/channels/${encodeURIComponent(channel.slug)}/playlists`);
+    for (const p of playlists || []) {
+      appendUploadPlaylistOption(p);
+    }
+  } catch {
+    /* плейлисты необязательны */
+  }
+}
+
+function bindUploadPlaylistCreate() {
+  const btn = document.getElementById('upload-playlist-create-btn');
+  if (!btn) return;
+  btn.addEventListener('click', async () => {
+    const errEl = document.getElementById('upload-playlist-create-error');
+    const input = document.getElementById('upload-playlist-new-title');
+    errEl.hidden = true;
+    btn.disabled = true;
+    try {
+      const created = await createPlaylistOnUpload(input.value);
+      if (!created) {
+        errEl.textContent = 'Введите название плейлиста';
+        errEl.hidden = false;
+        return;
+      }
+      appendUploadPlaylistOption(created, true);
+      input.value = '';
+    } catch (e) {
+      errEl.textContent = e.message;
+      errEl.hidden = false;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
+function bindUploadThumbnailPreview() {
+  const thumbInput = document.querySelector('#upload-form input[name="thumbnail"]');
+  const preview = document.getElementById('upload-thumb-preview');
+  if (!thumbInput || !preview) return;
+  thumbInput.addEventListener('change', () => {
+    preview.hidden = true;
+    preview.innerHTML = '';
+    const file = thumbInput.files?.[0];
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    preview.innerHTML = `<img src="${url}" alt="Превью">`;
+    preview.hidden = false;
+  });
+}
+
 function renderUpload() {
   clearWatchPoll();
   teardownFeedLayout();
@@ -1745,46 +1924,68 @@ function renderUpload() {
   }
 
   appEl.innerHTML = `
-    <h1 class="page-title">Загрузка видео</h1>
-    <form class="upload-form" id="upload-form">
-      <label class="field">
-        <span>Название</span>
-        <input type="text" name="title" required maxlength="200">
-      </label>
-      <label class="field">
-        <span>Описание</span>
-        <textarea name="description" maxlength="5000"></textarea>
-      </label>
-      <label class="field">
-        <span>Видимость</span>
-        <select name="visibility">
-          <option value="PUBLIC">Публичное — в ленте и поиске</option>
-          <option value="UNLISTED">По ссылке — не в ленте, но откроется у любого с URL</option>
-          <option value="PRIVATE">Приватное — только вы (и выбранные email) в «Моём канале»</option>
-        </select>
-        <span class="field-hint muted">«По ссылке» — как не в списке, но можно отправить ссылку. «Приватное» — выдаётся по email на странице просмотра.</span>
-      </label>
-      <label class="field">
-        <span>Файл MP4</span>
-        <input type="file" name="file" accept="video/mp4,.mp4" required>
-      </label>
-      <div class="progress" aria-hidden="true"><div id="upload-progress"></div></div>
-      <p id="upload-status" class="muted"></p>
-      <p id="upload-error" class="form-error" hidden></p>
-      <button type="submit" class="btn-primary" id="upload-submit">Загрузить</button>
-    </form>`;
+    <div class="upload-page">
+      <h1 class="page-title upload-page__title">Загрузка видео</h1>
+      <form class="upload-form" id="upload-form">
+        <label class="field">
+          <span>Название (обязательное поле)</span>
+          <input type="text" name="title" required maxlength="200">
+        </label>
+        <label class="field">
+          <span>Описание</span>
+          <textarea name="description" maxlength="5000"></textarea>
+        </label>
+        <label class="field">
+          <span>Видимость</span>
+          <select name="visibility">
+            <option value="PUBLIC">Публичное — в ленте и поиске</option>
+            <option value="UNLISTED">По ссылке — не в ленте, но откроется у любого с URL</option>
+            <option value="PRIVATE">Приватное — только вы (и выбранные email) в «Моём канале»</option>
+          </select>
+          <span class="field-hint muted">После загрузки видео отправится на модерацию. «По ссылке» — не в ленте, но по URL. «Приватное» — по email на странице просмотра.</span>
+        </label>
+        <label class="field">
+          <span>Превью</span>
+          <input type="file" name="thumbnail" accept="image/jpeg,image/png,.jpg,.jpeg,.png">
+          <span class="field-hint muted">Необязательно — если не выбрать, будет первый кадр из видео.</span>
+        </label>
+        <div id="upload-thumb-preview" class="upload-thumb-preview" hidden></div>
+        <div class="field upload-playlist-wrap">
+          <span>Плейлист</span>
+          <select name="playlistId" id="upload-playlist-select">
+            <option value="">Не добавлять</option>
+          </select>
+          <div class="playlist-create-form upload-playlist-create" id="upload-playlist-create-form">
+            <input type="text" id="upload-playlist-new-title" placeholder="Название нового плейлиста" maxlength="200" autocomplete="off">
+            <button type="button" class="btn-secondary" id="upload-playlist-create-btn">Создать</button>
+          </div>
+          <p id="upload-playlist-create-error" class="form-error" hidden></p>
+          <span class="field-hint muted">Если в списке нет подходящего — создайте плейлист здесь или укажите название и нажмите «Загрузить».</span>
+        </div>
+        <label class="field">
+          <span>Файл MP4</span>
+          <input type="file" name="file" accept="video/mp4,.mp4" required>
+        </label>
+        <div class="progress" id="upload-progress-wrap" hidden aria-hidden="true"><div id="upload-progress"></div></div>
+        <p id="upload-status" class="muted"></p>
+        <p id="upload-error" class="form-error" hidden></p>
+        <button type="submit" class="btn-primary" id="upload-submit">Загрузить</button>
+      </form>
+    </div>`;
 
   document.getElementById('upload-form').addEventListener('submit', onUploadSubmit);
+  bindUploadThumbnailPreview();
+  bindUploadPlaylistCreate();
+  loadUploadPlaylists();
 }
 
 const UPLOAD_CONTENT_TYPE = 'video/mp4';
 
-function uploadToPresignedUrl(url, file, onProgress) {
+function uploadToPresignedUrl(url, file, onProgress, contentType = UPLOAD_CONTENT_TYPE) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('PUT', url);
-    // Должен совпадать с Content-Type в presigned PUT (InitiateUpload — video/mp4).
-    xhr.setRequestHeader('Content-Type', UPLOAD_CONTENT_TYPE);
+  xhr.setRequestHeader('Content-Type', contentType);
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable && onProgress) {
         onProgress(Math.round((e.loaded / e.total) * 100));
@@ -1814,8 +2015,15 @@ async function onUploadSubmit(ev) {
   const errEl = document.getElementById('upload-error');
   const statusEl = document.getElementById('upload-status');
   const bar = document.getElementById('upload-progress');
+  const progressWrap = document.getElementById('upload-progress-wrap');
   errEl.hidden = true;
   submitBtn.disabled = true;
+  if (progressWrap) {
+    progressWrap.hidden = true;
+  }
+  if (bar) {
+    bar.style.width = '0%';
+  }
 
   const file = form.file.files[0];
   if (!file) {
@@ -1833,6 +2041,23 @@ async function onUploadSubmit(ev) {
     return;
   }
 
+  const thumbFile = form.thumbnail?.files?.[0];
+  if (thumbFile) {
+    const thumbType = thumbFile.type === 'image/png' ? 'image/png' : 'image/jpeg';
+    const thumbNameOk = /\.(jpe?g|png)$/i.test(thumbFile.name);
+    const thumbTypeOk =
+      thumbFile.type === 'image/jpeg' || thumbFile.type === 'image/png' || !thumbFile.type;
+    if (!thumbNameOk && !thumbTypeOk) {
+      errEl.textContent = 'Превью: только JPEG или PNG';
+      errEl.hidden = false;
+      submitBtn.disabled = false;
+      return;
+    }
+  }
+
+  let playlistId = form.playlistId?.value?.trim() || '';
+  const newPlaylistTitle = document.getElementById('upload-playlist-new-title')?.value?.trim() || '';
+
   const body = {
     title: form.title.value.trim(),
     description: form.description.value.trim(),
@@ -1844,15 +2069,46 @@ async function onUploadSubmit(ev) {
   try {
     statusEl.textContent = 'Создание загрузки…';
     const init = await api('/videos/uploads', { method: 'POST', body: JSON.stringify(body) });
+    if (thumbFile) {
+      const contentType = thumbFile.type === 'image/png' ? 'image/png' : 'image/jpeg';
+      statusEl.textContent = 'Загрузка превью…';
+      const thumbInit = await api(`/videos/${init.videoId}/thumbnail/upload`, {
+        method: 'POST',
+        body: JSON.stringify({ contentType }),
+      });
+      await uploadToPresignedUrl(thumbInit.uploadUrl, thumbFile, null, contentType);
+      await api(`/videos/${init.videoId}/thumbnail/complete`, { method: 'POST' });
+    }
     statusEl.textContent = 'Загрузка в хранилище…';
+    if (progressWrap) progressWrap.hidden = false;
+    bar.style.width = '0%';
     await uploadToPresignedUrl(init.uploadUrl, file, (pct) => {
       bar.style.width = `${pct}%`;
     });
     statusEl.textContent = 'Завершение…';
     const detail = await api(`/videos/${init.videoId}/upload/complete`, { method: 'POST' });
-    statusEl.textContent = 'Готово. Открываем страницу просмотра…';
+    if (!playlistId && newPlaylistTitle) {
+      try {
+        const created = await createPlaylistOnUpload(newPlaylistTitle);
+        if (created?.id) playlistId = created.id;
+      } catch (plErr) {
+        statusEl.textContent = `Загружено, но плейлист не создан: ${plErr.message}`;
+      }
+    }
+    if (playlistId) {
+      try {
+        await api(`/playlists/${playlistId}/items`, {
+          method: 'POST',
+          body: JSON.stringify({ videoId: detail.id }),
+        });
+      } catch (plErr) {
+        statusEl.textContent = `Загружено, но не удалось добавить в плейлист: ${plErr.message}`;
+      }
+    }
+    statusEl.textContent = 'Видео отправлено на обработку и модерацию…';
     location.hash = `#/watch/${detail.id}`;
   } catch (e) {
+    if (progressWrap) progressWrap.hidden = true;
     errEl.textContent = e.message;
     errEl.hidden = false;
     submitBtn.disabled = false;

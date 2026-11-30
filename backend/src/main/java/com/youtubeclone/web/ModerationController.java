@@ -3,7 +3,9 @@ package com.youtubeclone.web;
 import com.youtubeclone.security.SecurityUtils;
 import com.youtubeclone.service.ModerationService;
 import com.youtubeclone.web.dto.HideCommentRequest;
+import com.youtubeclone.web.dto.ModerateVideoRequest;
 import com.youtubeclone.web.dto.ModerationReportResponse;
+import com.youtubeclone.web.dto.ModerationVideoResponse;
 import com.youtubeclone.web.dto.PagedResponse;
 import com.youtubeclone.web.dto.ResolveReportRequest;
 import jakarta.validation.Valid;
@@ -28,6 +30,23 @@ public class ModerationController {
 
     public ModerationController(ModerationService moderationService) {
         this.moderationService = moderationService;
+    }
+
+    @GetMapping("/videos")
+    @PreAuthorize("hasAnyRole('MODERATOR', 'ADMIN')")
+    PagedResponse<ModerationVideoResponse> listPendingVideos(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size
+    ) {
+        return moderationService.listPendingVideos(page, size);
+    }
+
+    @PatchMapping("/videos/{videoId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasAnyRole('MODERATOR', 'ADMIN')")
+    void moderateVideo(@PathVariable UUID videoId, @Valid @RequestBody ModerateVideoRequest request) {
+        UUID moderatorId = SecurityUtils.requireCurrentUserId();
+        moderationService.moderateVideo(moderatorId, videoId, request);
     }
 
     @GetMapping("/reports")

@@ -123,8 +123,12 @@ public class PlaylistService {
         if (!video.getChannelId().equals(playlist.getChannelId())) {
             throw new ServiceException(HttpStatus.BAD_REQUEST, "В плейлист канала можно добавить только свои видео");
         }
-        if (!"READY".equals(video.getStatus())) {
-            throw new ServiceException(HttpStatus.CONFLICT, "Добавлять можно только готовые видео");
+        String status = video.getStatus();
+        boolean allowed = "READY".equals(status)
+                || "PROCESSING".equals(status)
+                || "PENDING_MODERATION".equals(status);
+        if (!allowed) {
+            throw new ServiceException(HttpStatus.CONFLICT, "Видео нельзя добавить в плейлист в текущем статусе");
         }
         if (playlistItemRepository.existsByIdPlaylistIdAndIdVideoId(playlistId, video.getId())) {
             throw new ServiceException(HttpStatus.CONFLICT, "Видео уже в плейлисте");

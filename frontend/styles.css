@@ -628,6 +628,13 @@ a {
   font-size: 0.9rem;
 }
 
+.mod-thumb {
+  display: block;
+  border-radius: 6px;
+  max-height: 4.5rem;
+  width: auto;
+}
+
 .mod-table th,
 .mod-table td {
   border-bottom: 1px solid var(--border);
@@ -924,15 +931,62 @@ a {
   font-size: 0.9rem;
 }
 
+.upload-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(100vh - 5rem);
+  width: 100%;
+  padding: 2rem 1rem;
+  box-sizing: border-box;
+}
+
+.upload-page__title {
+  text-align: center;
+  margin-bottom: 1.25rem;
+}
+
 .upload-form {
+  width: 100%;
   max-width: 32rem;
   display: flex;
   flex-direction: column;
   gap: 1rem;
-  background: var(--surface-2);
+  background: var(--create-bg);
   padding: 1.25rem;
   border-radius: var(--radius);
   border: 1px solid var(--border);
+}
+
+.upload-thumb-preview {
+  display: flex;
+  justify-content: center;
+}
+
+.upload-thumb-preview img {
+  max-width: 100%;
+  max-height: 10rem;
+  border-radius: 8px;
+  object-fit: contain;
+}
+
+.upload-playlist-wrap .playlist-create-form {
+  margin-top: 0.35rem;
+  margin-bottom: 0;
+}
+
+.upload-playlist-create input {
+  background: var(--bg);
+}
+
+.mod-section {
+  margin-top: 2rem;
+}
+
+.mod-section-title {
+  font-size: 1.1rem;
+  margin: 0 0 1rem;
 }
 
 .field {

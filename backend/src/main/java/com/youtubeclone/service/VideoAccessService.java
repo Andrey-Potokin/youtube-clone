@@ -28,7 +28,11 @@ public class VideoAccessService {
         if ("HIDDEN".equals(video.getStatus())) {
             return viewerId.map(id -> isOwner(video, id)).orElse(false);
         }
-        if (!"READY".equals(video.getStatus()) && !"PROCESSING".equals(video.getStatus())) {
+        String status = video.getStatus();
+        if (!"READY".equals(status)
+                && !"PROCESSING".equals(status)
+                && !"PENDING_MODERATION".equals(status)
+                && !"REJECTED".equals(status)) {
             return viewerId.map(id -> isOwner(video, id)).orElse(false);
         }
         return switch (video.getVisibility()) {

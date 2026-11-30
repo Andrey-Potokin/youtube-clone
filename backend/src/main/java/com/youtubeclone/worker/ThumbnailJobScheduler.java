@@ -103,13 +103,18 @@ public class ThumbnailJobScheduler {
         Path source = workDir.resolve("source.mp4");
         Path thumb = workDir.resolve("thumb.jpg");
         try {
-            objectStorageService.downloadToFile(objectKey, source);
-            runFfmpeg(source, thumb);
             String thumbnailKey = ObjectStorageService.thumbnailObjectKey(job.videoId());
-            objectStorageService.uploadFile(thumbnailKey, thumb, "image/jpeg");
+            if (video.getThumbnailKey() != null && !video.getThumbnailKey().isBlank()) {
+                thumbnailKey = video.getThumbnailKey();
+                log.info("Custom thumbnail for video {}, skip ffmpeg", job.videoId());
+            } else {
+                objectStorageService.downloadToFile(objectKey, source);
+                runFfmpeg(source, thumb);
+                objectStorageService.uploadFile(thumbnailKey, thumb, "image/jpeg");
+            }
             videoService.markReadyFromWorker(job.videoId(), thumbnailKey);
             markJobCompleted(job.id());
-            log.info("Thumbnail ready for video {}", job.videoId());
+            log.info("Video {} sent to moderation queue", job.videoId());
         } finally {
             deleteRecursively(workDir);
         }

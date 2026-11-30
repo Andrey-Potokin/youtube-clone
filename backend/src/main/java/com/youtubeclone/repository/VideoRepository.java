@@ -57,11 +57,19 @@ public interface VideoRepository extends JpaRepository<VideoEntity, UUID> {
     @Query("""
             SELECT v FROM VideoEntity v
             WHERE v.channelId = :channelId
-              AND v.status = 'READY'
+              AND v.status IN ('READY', 'PROCESSING', 'PENDING_MODERATION', 'UPLOADING', 'FAILED', 'REJECTED')
               AND v.deletedAt IS NULL
-            ORDER BY v.publishedAt DESC
+            ORDER BY COALESCE(v.publishedAt, v.createdAt) DESC
             """)
     Page<VideoEntity> findOwnerChannelVideos(@Param("channelId") UUID channelId, Pageable pageable);
+
+    @Query("""
+            SELECT v FROM VideoEntity v
+            WHERE v.status = :status
+              AND v.deletedAt IS NULL
+            ORDER BY v.createdAt DESC
+            """)
+    Page<VideoEntity> findModerationQueue(@Param("status") String status, Pageable pageable);
 
     @Query("""
             SELECT v FROM VideoEntity v

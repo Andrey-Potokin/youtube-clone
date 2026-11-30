@@ -35,7 +35,7 @@ erDiagram
 |-----|----------|
 | `user_status` | `ACTIVE`, `SUSPENDED`, `DELETED` |
 | `video_visibility` | `PUBLIC`, `PRIVATE`, `UNLISTED` |
-| `video_status` | `UPLOADING`, `PROCESSING`, `READY`, `HIDDEN`, `FAILED` |
+| `video_status` | `UPLOADING`, `PROCESSING`, `PENDING_MODERATION`, `READY`, `HIDDEN`, `FAILED`, `REJECTED` |
 | `report_status` | `OPEN`, `RESOLVED`, `DISMISSED` |
 | `media_job_type` | `THUMBNAIL` |
 | `media_job_status` | `PENDING`, `PROCESSING`, `COMPLETED`, `FAILED` |

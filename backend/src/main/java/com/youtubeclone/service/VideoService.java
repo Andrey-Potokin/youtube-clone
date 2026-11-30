@@ -10,6 +10,8 @@ import com.youtubeclone.repository.VideoRepository;
 import com.youtubeclone.storage.ObjectStorageService;
 import com.youtubeclone.web.dto.InitiateUploadRequest;
 import com.youtubeclone.web.dto.InitiateUploadResponse;
+import com.youtubeclone.web.dto.ThumbnailUploadRequest;
+import com.youtubeclone.web.dto.ThumbnailUploadResponse;
 import com.youtubeclone.web.dto.PagedResponse;
 import com.youtubeclone.web.dto.PlaybackResponse;
 import com.youtubeclone.web.dto.VideoCardResponse;
@@ -29,6 +31,7 @@ import java.util.UUID;
 public class VideoService {
 
     private static final String MP4 = "video/mp4";
+    private static final String STATUS_PENDING_MODERATION = "PENDING_MODERATION";
 
     private final VideoRepository videoRepository;
     private final ChannelRepository channelRepository;
@@ -79,6 +82,37 @@ public class VideoService {
 
         String uploadUrl = objectStorageService.presignedPutUrl(objectKey, request.contentType());
         return new InitiateUploadResponse(video.getId(), uploadUrl, objectKey, uploadPresignMinutes);
+    }
+
+    @Transactional
+    public ThumbnailUploadResponse initiateThumbnailUpload(UUID userId, UUID videoId, ThumbnailUploadRequest request) {
+        VideoEntity video = loadVideo(videoId);
+        videoAccessService.requireOwner(video, userId);
+        if (!"UPLOADING".equals(video.getStatus())) {
+            throw new ServiceException(HttpStatus.CONFLICT, "Превью можно загрузить только до завершения загрузки видео");
+        }
+        String thumbnailKey = ObjectStorageService.thumbnailObjectKey(videoId);
+        String uploadUrl = objectStorageService.presignedPutUrl(thumbnailKey, request.contentType());
+        return new ThumbnailUploadResponse(videoId, uploadUrl, thumbnailKey, uploadPresignMinutes);
+    }
+
+    @Transactional
+    public VideoDetailResponse completeThumbnailUpload(UUID userId, UUID videoId) {
+        VideoEntity video = loadVideo(videoId);
+        videoAccessService.requireOwner(video, userId);
+        if (!"UPLOADING".equals(video.getStatus())) {
+            throw new ServiceException(HttpStatus.CONFLICT, "Превью можно подтвердить только до завершения загрузки видео");
+        }
+        String thumbnailKey = ObjectStorageService.thumbnailObjectKey(videoId);
+        try {
+            objectStorageService.headObject(thumbnailKey);
+        } catch (Exception e) {
+            throw new ServiceException(HttpStatus.BAD_REQUEST, "Файл превью ещё не загружен в хранилище");
+        }
+        video.setThumbnailKey(thumbnailKey);
+        videoRepository.save(video);
+        ChannelEntity channel = channelRepository.findById(video.getChannelId()).orElseThrow();
+        return toDetail(video, channel, Optional.of(userId));
     }
 
     @Transactional
@@ -224,11 +258,33 @@ public class VideoService {
     @Transactional
     public void markReadyFromWorker(UUID videoId, String thumbnailKey) {
         VideoEntity video = loadVideo(videoId);
-        video.setThumbnailKey(thumbnailKey);
+        if (thumbnailKey != null && !thumbnailKey.isBlank()) {
+            video.setThumbnailKey(thumbnailKey);
+        }
+        video.setStatus(STATUS_PENDING_MODERATION);
+        videoRepository.save(video);
+    }
+
+    @Transactional
+    public void approveVideo(UUID videoId) {
+        VideoEntity video = loadVideo(videoId);
+        if (!STATUS_PENDING_MODERATION.equals(video.getStatus())) {
+            throw new ServiceException(HttpStatus.CONFLICT, "Видео не ожидает модерации");
+        }
         video.setStatus("READY");
         if (video.getPublishedAt() == null) {
             video.setPublishedAt(Instant.now());
         }
+        videoRepository.save(video);
+    }
+
+    @Transactional
+    public void rejectVideo(UUID videoId) {
+        VideoEntity video = loadVideo(videoId);
+        if (!STATUS_PENDING_MODERATION.equals(video.getStatus())) {
+            throw new ServiceException(HttpStatus.CONFLICT, "Видео не ожидает модерации");
+        }
+        video.setStatus("REJECTED");
         videoRepository.save(video);
     }
 
