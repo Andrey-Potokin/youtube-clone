@@ -226,10 +226,30 @@ function renderFeedContent(html) {
   const content = ensureFeedLayout();
   content.innerHTML = html;
   refreshSidebar();
+  wireVideoCards(content);
 }
 
 function sidebarActiveClass(routeName) {
   return routeName === parseRoute().name ? ' sidebar-item--active' : '';
+}
+
+const SIDEBAR_ICON_STUDIO =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M14 6h6v2h-6V6zm-6-2h4v2H8V4zm-6 0h4v2H2V4zm14 10h6v2h-6v-2zm-6 0h4v2H8v-2zM2 14h4v2H2v-2zm6 4h4v2H8v-2zm6 0h6v2h-6v-2z"/></svg>';
+const SIDEBAR_ICON_HISTORY =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67V7z"/></svg>';
+const SIDEBAR_ICON_PLAYLISTS =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H8V4h12v12zM10 9.5v6l5.5-3-5.5-3z"/></svg>';
+const SIDEBAR_ICON_LIKED =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M1 21h4V9H1v12zm22-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L14.17 1 7.59 7.59C7.22 7.95 7 8.45 7 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z"/></svg>';
+
+function renderSidebarItem(href, label, iconSvg, routeName, options = {}) {
+  const { id = '', extraClass = '' } = options;
+  const active = sidebarActiveClass(routeName);
+  const idAttr = id ? ` id="${escapeHtml(id)}"` : '';
+  return `<a href="${href}" class="sidebar-item${active}${extraClass}"${idAttr}>
+    <span class="sidebar-item-icon">${iconSvg}</span>
+    <span class="sidebar-item-label">${escapeHtml(label)}</span>
+  </a>`;
 }
 
 function bindSidebarAuthAction(el, handler) {
@@ -254,16 +274,16 @@ async function refreshSidebar() {
     ? '<ul class="sidebar-channel-list" id="sidebar-channels"><li class="sidebar-muted">Загрузка…</li></ul>'
     : '<p class="sidebar-muted">Войдите, чтобы видеть подписки</p>';
   sidebar.innerHTML = `
-    <a href="#/" class="sidebar-item${sidebarActiveClass('home')}">Главная</a>
+    <a href="#/" class="sidebar-item${sidebarActiveClass('home')}"><span class="sidebar-item-label">Главная</span></a>
     <hr class="sidebar-divider" aria-hidden="true">
     <p class="sidebar-section-title">Подписки</p>
     ${subsHtml}
     <hr class="sidebar-divider" aria-hidden="true">
     <p class="sidebar-section-title">Вы</p>
-    <a href="#/studio" class="sidebar-item${sidebarActiveClass('studio')}" id="sidebar-my-channel">Мой канал</a>
-    <a href="#/history" class="sidebar-item${sidebarActiveClass('history')}">История</a>
-    <a href="#/playlists" class="sidebar-item${sidebarActiveClass('playlists')}">Плейлисты</a>
-    <a href="#/liked" class="sidebar-item${sidebarActiveClass('liked')}">Понравившиеся</a>`;
+    ${renderSidebarItem('#/studio', 'Мой канал', SIDEBAR_ICON_STUDIO, 'studio', { id: 'sidebar-my-channel' })}
+    ${renderSidebarItem('#/history', 'История', SIDEBAR_ICON_HISTORY, 'history')}
+    ${renderSidebarItem('#/playlists', 'Плейлисты', SIDEBAR_ICON_PLAYLISTS, 'playlists')}
+    ${renderSidebarItem('#/liked', 'Понравившиеся', SIDEBAR_ICON_LIKED, 'liked')}`;
   const myCh = document.getElementById('sidebar-my-channel');
   if (myCh) {
     bindSidebarAuthAction(myCh, () => goChannelStudio());
@@ -370,6 +390,11 @@ function recordWatchHistory(detail) {
       id: detail.id,
       title: detail.title,
       thumbnailUrl: detail.thumbnailUrl || null,
+      channelTitle: detail.channelTitle || '',
+      channelSlug: detail.channelSlug || '',
+      viewCount: detail.viewCount ?? 0,
+      publishedAt: detail.publishedAt || null,
+      status: detail.status || 'READY',
       watchedAt: Date.now(),
     });
     list = list.slice(0, 50);
@@ -493,6 +518,46 @@ function formatViews(n) {
   return new Intl.NumberFormat('ru-RU').format(n) + ' просмотров';
 }
 
+function formatViewsCompact(n) {
+  const value = Number(n) || 0;
+  if (value >= 1_000_000) {
+    const m = value / 1_000_000;
+    const text = m >= 10 ? Math.round(m) : m.toFixed(1).replace('.', ',');
+    return `${text} млн просм.`;
+  }
+  if (value >= 10_000) {
+    const k = value / 1_000;
+    const text = k >= 100 ? Math.round(k) : k.toFixed(1).replace('.', ',');
+    return `${text} тыс. просм.`;
+  }
+  return `${new Intl.NumberFormat('ru-RU').format(value)} просм.`;
+}
+
+function formatRelativeTime(iso) {
+  if (!iso) return '';
+  const diff = Date.now() - new Date(iso).getTime();
+  if (diff < 0) return '';
+  const sec = Math.floor(diff / 1000);
+  if (sec < 60) return 'только что';
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min} мин. назад`;
+  const hours = Math.floor(min / 60);
+  if (hours < 24) return `${hours} ч. назад`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days} дн. назад`;
+  const weeks = Math.floor(days / 7);
+  if (weeks < 5) return `${weeks} нед. назад`;
+  const months = Math.floor(days / 30);
+  if (months < 12) return `${months} мес. назад`;
+  const years = Math.floor(days / 365);
+  return `${years} г. назад`;
+}
+
+function channelInitial(title) {
+  const t = (title || '?').trim();
+  return t ? t.charAt(0).toUpperCase() : '?';
+}
+
 function formatLikes(n) {
   return new Intl.NumberFormat('ru-RU').format(n) + ' лайков';
 }
@@ -563,15 +628,61 @@ function renderVideoGrid(title, items, emptyHtml, gridClass = 'video-grid video-
   );
 }
 
-function renderCardFromHistory(entry) {
-  return renderCard({
+async function enrichHistoryEntry(entry) {
+  if (!entry?.id) {
+    return null;
+  }
+  const base = {
     id: entry.id,
     title: entry.title || 'Без названия',
-    thumbnailUrl: entry.thumbnailUrl,
-    viewCount: 0,
-    channelTitle: '',
-    channelSlug: '',
-  });
+    thumbnailUrl: entry.thumbnailUrl || null,
+    viewCount: entry.viewCount ?? 0,
+    channelTitle: entry.channelTitle || '',
+    channelSlug: entry.channelSlug || '',
+    publishedAt: entry.publishedAt || null,
+    status: entry.status || 'READY',
+    watchedAt: entry.watchedAt,
+  };
+  if (base.channelSlug && base.channelTitle) {
+    return base;
+  }
+  try {
+    const detail = await api(`/videos/${entry.id}`);
+    return {
+      id: detail.id,
+      title: detail.title,
+      thumbnailUrl: detail.thumbnailUrl,
+      viewCount: detail.viewCount,
+      channelTitle: detail.channelTitle || '',
+      channelSlug: detail.channelSlug || '',
+      publishedAt: detail.publishedAt,
+      status: detail.status,
+      watchedAt: entry.watchedAt,
+    };
+  } catch {
+    return base;
+  }
+}
+
+function persistWatchHistory(entries) {
+  try {
+    const compact = entries
+      .filter(Boolean)
+      .map((e) => ({
+        id: e.id,
+        title: e.title,
+        thumbnailUrl: e.thumbnailUrl,
+        channelTitle: e.channelTitle,
+        channelSlug: e.channelSlug,
+        viewCount: e.viewCount,
+        publishedAt: e.publishedAt,
+        status: e.status,
+        watchedAt: e.watchedAt,
+      }));
+    localStorage.setItem(WATCH_HISTORY_KEY, JSON.stringify(compact));
+  } catch {
+    /* localStorage */
+  }
 }
 
 function goChannelStudio() {
@@ -742,9 +853,15 @@ async function renderHistory() {
     renderFeedContent('<p class="empty-state">История просмотров пуста.</p>');
     return;
   }
-  renderFeedContent(
-    `<h2 class="feed-section-label">История</h2><div class="video-grid video-grid--home">${list.map(renderCardFromHistory).join('')}</div>`
-  );
+  try {
+    const enriched = (await Promise.all(list.map(enrichHistoryEntry))).filter(Boolean);
+    persistWatchHistory(enriched);
+    renderFeedContent(
+      `<h2 class="feed-section-label">История</h2><div class="video-grid video-grid--home">${enriched.map((v) => renderCard(v)).join('')}</div>`
+    );
+  } catch (e) {
+    renderFeedContent(`<p class="form-error">${escapeHtml(e.message)}</p>`);
+  }
 }
 
 async function renderLiked() {
@@ -759,10 +876,15 @@ async function renderLiked() {
   renderFeedContent('<p class="muted">Загрузка…</p>');
   try {
     const feed = await api('/me/videos/liked?page=0&size=24');
-    renderVideoGrid(
-      'Понравившиеся',
-      feed.items,
-      '<p class="empty-state">Пока нет лайкнутых видео.</p>'
+    const items = feed.items || [];
+    if (items.length === 0) {
+      renderFeedContent(
+        '<h2 class="feed-section-label">Понравившиеся</h2><p class="empty-state">Пока нет лайкнутых видео.</p>'
+      );
+      return;
+    }
+    renderFeedContent(
+      `<h2 class="feed-section-label">Понравившиеся</h2><div class="video-grid video-grid--home">${items.map((v) => renderCard(v)).join('')}</div>`
     );
   } catch (e) {
     renderFeedContent(`<p class="form-error">${escapeHtml(e.message)}</p>`);
@@ -834,6 +956,7 @@ async function renderPlaylist(playlistId) {
     } else {
       gridHost.className = 'video-grid';
       gridHost.innerHTML = pl.items.map(renderCard).join('');
+      wireVideoCards(gridHost);
     }
   } catch (e) {
     appEl.innerHTML = `<p class="form-error">${escapeHtml(e.message)}</p><a href="#/">На главную</a>`;
@@ -902,6 +1025,8 @@ async function renderChannel(slug) {
         <h2 class="feed-section-label">Видео</h2>
         ${videosBlock}
       </section>`;
+
+    wireVideoCards(content);
 
     const subBtn = document.getElementById('channel-sub-btn');
     if (subBtn) {
@@ -1405,31 +1530,239 @@ function formatVideoStatus(status) {
   return map[status] || status;
 }
 
-function renderCard(v, showVisibility = false) {
+const CARD_MENU_ICON =
+  '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>';
+
+function renderCardMenu(videoId) {
+  if (!getToken()) {
+    return '';
+  }
+  return `
+    <div class="video-card-menu-wrap">
+      <button type="button" class="video-card-menu-btn" aria-label="Действия" aria-expanded="false" aria-haspopup="menu" data-video-id="${escapeHtml(videoId)}">
+        ${CARD_MENU_ICON}
+      </button>
+      <div class="video-card-menu" hidden role="menu">
+        <button type="button" class="video-card-menu-item" role="menuitem" data-action="not-interested" data-video-id="${escapeHtml(videoId)}">Не интересует</button>
+        <button type="button" class="video-card-menu-item" role="menuitem" data-action="block-channel" data-video-id="${escapeHtml(videoId)}">Не рекомендовать видео с этого канала</button>
+        <button type="button" class="video-card-menu-item" role="menuitem" data-action="report" data-video-id="${escapeHtml(videoId)}">Пожаловаться</button>
+      </div>
+    </div>`;
+}
+
+function renderDismissedCard(videoId, channelSlug, reason) {
+  return `
+    <article class="video-card video-card--dismissed" data-video-id="${escapeHtml(videoId)}" data-channel-slug="${escapeHtml(channelSlug || '')}" data-dismiss-reason="${escapeHtml(reason)}">
+      <div class="video-card-dismissed">
+        <p class="video-card-dismissed-text">Видео удалено</p>
+        <div class="video-card-dismissed-actions">
+          <button type="button" class="btn-dismissed btn-dismissed--secondary" data-action="undo-dismiss">Отменить</button>
+        </div>
+      </div>
+    </article>`;
+}
+
+function renderCardOptions(v) {
+  if (typeof v === 'boolean') {
+    return { showVisibility: v, showMenu: true };
+  }
+  if (!v || typeof v !== 'object') {
+    return { showVisibility: false, showMenu: true };
+  }
+  return {
+    showVisibility: Boolean(v.showVisibility),
+    showMenu: v.showMenu !== false,
+  };
+}
+
+function renderCard(v, options = {}) {
+  const { showVisibility, showMenu } = renderCardOptions(options);
   const thumb = v.thumbnailUrl
     ? `<img src="${escapeHtml(v.thumbnailUrl)}" alt="" loading="lazy">`
     : '<div class="thumb-placeholder">Нет превью</div>';
-  const channelPart = v.channelSlug
-    ? `<a href="#/channel/${escapeHtml(v.channelSlug)}" class="channel-link">${escapeHtml(v.channelTitle || '')}</a>`
-    : escapeHtml(v.channelTitle || '');
+  const channelTitle = v.channelTitle || '';
+  const channelHref = v.channelSlug ? `#/channel/${escapeHtml(v.channelSlug)}` : null;
+  const channelLine = channelHref
+    ? `<a href="${channelHref}" class="channel-link">${escapeHtml(channelTitle)}</a>`
+    : `<span>${escapeHtml(channelTitle)}</span>`;
+  const metaParts = [formatViewsCompact(v.viewCount), formatRelativeTime(v.publishedAt)].filter(Boolean);
   const vis =
     showVisibility && v.visibility && v.visibility !== 'PUBLIC'
-      ? ` · <span class="visibility-pill">${escapeHtml(visibilityLabel(v.visibility))}</span>`
+      ? `<span class="visibility-pill">${escapeHtml(visibilityLabel(v.visibility))}</span>`
       : '';
-  return `
-    <article class="video-card">
-      <a class="video-card-main" href="#/watch/${escapeHtml(v.id)}">
-        <div class="thumb-wrap">${thumb}</div>
-        <div class="card-body">
-          <h3 class="card-title">${escapeHtml(v.title)}</h3>
-        </div>
-      </a>
-      <p class="card-meta card-meta-footer">${channelPart} · ${escapeHtml(formatViews(v.viewCount))}${
+  const statusPill =
     v.status && v.status !== 'READY'
-      ? ` · <span class="status-pill">${escapeHtml(formatVideoStatus(v.status))}</span>`
-      : ''
-  }${vis}</p>
+      ? `<span class="status-pill">${escapeHtml(formatVideoStatus(v.status))}</span>`
+      : '';
+  const extraMeta = [vis, statusPill].filter(Boolean).join('');
+  const avatarInner = channelTitle
+    ? escapeHtml(channelInitial(channelTitle))
+    : '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>';
+  const avatar = channelHref
+    ? `<a class="video-card-avatar" href="${channelHref}" tabindex="-1" aria-hidden="true">${avatarInner}</a>`
+    : `<span class="video-card-avatar" aria-hidden="true">${avatarInner}</span>`;
+  const menu = showMenu ? renderCardMenu(v.id) : '';
+  return `
+    <article class="video-card" data-video-id="${escapeHtml(v.id)}" data-channel-slug="${escapeHtml(v.channelSlug || '')}">
+      <a class="video-card-thumb-link" href="#/watch/${escapeHtml(v.id)}">
+        <div class="thumb-wrap">${thumb}</div>
+      </a>
+      <div class="video-card-details">
+        ${avatar}
+        <div class="video-card-text">
+          <a class="video-card-title" href="#/watch/${escapeHtml(v.id)}">${escapeHtml(v.title)}</a>
+          <div class="card-meta card-meta--feed">
+            ${channelLine}${metaParts.length ? ` · ${metaParts.map((p) => escapeHtml(p)).join(' · ')}` : ''}
+            ${extraMeta}
+          </div>
+        </div>
+        ${menu}
+      </div>
     </article>`;
+}
+
+let cardMenuDocListener = false;
+
+function closeAllCardMenus() {
+  document.querySelectorAll('.video-card-menu').forEach((m) => {
+    m.hidden = true;
+  });
+  document.querySelectorAll('.video-card-menu-btn[aria-expanded="true"]').forEach((b) => {
+    b.setAttribute('aria-expanded', 'false');
+  });
+}
+
+function ensureCardMenuDocListener() {
+  if (cardMenuDocListener) {
+    return;
+  }
+  cardMenuDocListener = true;
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.video-card-menu-wrap')) {
+      closeAllCardMenus();
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeAllCardMenus();
+    }
+  });
+}
+
+async function applyFeedDismissal(card, reason) {
+  const videoId = card.dataset.videoId;
+  const channelSlug = card.dataset.channelSlug || '';
+  if (!videoId || !getToken()) {
+    openAuth();
+    return;
+  }
+  try {
+    if (reason === 'not-interested') {
+      await api(`/videos/${videoId}/not-interested`, { method: 'POST' });
+    } else if (reason === 'block-channel') {
+      await api(`/videos/${videoId}/block-channel`, { method: 'POST' });
+    }
+    const fresh = document.createElement('template');
+    fresh.innerHTML = renderDismissedCard(videoId, channelSlug, reason);
+    card.replaceWith(fresh.content.firstElementChild);
+    wireVideoCards(document);
+    if (reason === 'block-channel') {
+      const current = parseRoute();
+      if (current.name === 'home' || current.name === 'search' || current.name === 'channel') {
+        route();
+      }
+    }
+  } catch (e) {
+    showToast(e.message || 'Не удалось выполнить действие');
+  }
+}
+
+async function undoFeedDismissal(card) {
+  const videoId = card.dataset.videoId;
+  const channelSlug = card.dataset.channelSlug;
+  const reason = card.dataset.dismissReason || 'not-interested';
+  if (!videoId || !getToken()) {
+    return;
+  }
+  try {
+    if (reason === 'block-channel' && channelSlug) {
+      await api(`/channels/${encodeURIComponent(channelSlug)}/recommendation-block`, { method: 'DELETE' });
+    }
+    await api(`/videos/${videoId}/not-interested`, { method: 'DELETE' });
+    route();
+  } catch (e) {
+    showToast(e.message || 'Не удалось отменить');
+  }
+}
+
+function wireVideoCards(root = document) {
+  ensureCardMenuDocListener();
+  const scope = root instanceof Element ? root : document;
+  scope.querySelectorAll('.video-card:not(.video-card--dismissed) .video-card-menu-btn').forEach((btn) => {
+    if (btn.dataset.wired === '1') {
+      return;
+    }
+    btn.dataset.wired = '1';
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const wrap = btn.closest('.video-card-menu-wrap');
+      const menu = wrap?.querySelector('.video-card-menu');
+      if (!menu) {
+        return;
+      }
+      const open = menu.hidden;
+      closeAllCardMenus();
+      if (open) {
+        menu.hidden = false;
+        btn.setAttribute('aria-expanded', 'true');
+      }
+    });
+  });
+  scope.querySelectorAll('.video-card-menu-item').forEach((item) => {
+    if (item.dataset.wired === '1') {
+      return;
+    }
+    item.dataset.wired = '1';
+    item.addEventListener('click', async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      closeAllCardMenus();
+      const action = item.dataset.action;
+      const videoId = item.dataset.videoId;
+      const card = item.closest('.video-card');
+      if (!card && !videoId) {
+        return;
+      }
+      if (action === 'report') {
+        if (!getToken()) {
+          openAuth();
+          return;
+        }
+        openReportDialog(videoId);
+        return;
+      }
+      if (action === 'not-interested' || action === 'block-channel') {
+        if (!getToken()) {
+          openAuth();
+          return;
+        }
+        await applyFeedDismissal(card || { dataset: { videoId, channelSlug: '' } }, action);
+      }
+    });
+  });
+  scope.querySelectorAll('.video-card--dismissed [data-action="undo-dismiss"]').forEach((btn) => {
+    if (btn.dataset.wired === '1') {
+      return;
+    }
+    btn.dataset.wired = '1';
+    btn.addEventListener('click', () => {
+      const card = btn.closest('.video-card--dismissed');
+      if (card) {
+        undoFeedDismissal(card);
+      }
+    });
+  });
 }
 
 function resetWatchPageState() {

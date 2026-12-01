@@ -66,7 +66,7 @@ public class VideoController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
-        return videoService.listPublicFeed(page, size);
+        return videoService.listPublicFeed(page, size, SecurityUtils.currentUserId());
     }
 
     @GetMapping("/search")
@@ -75,7 +75,7 @@ public class VideoController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
-        return videoService.searchPublic(query, page, size);
+        return videoService.searchPublic(query, page, size, SecurityUtils.currentUserId());
     }
 
     @GetMapping("/{videoId}")

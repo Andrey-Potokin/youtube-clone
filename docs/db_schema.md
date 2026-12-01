@@ -190,6 +190,15 @@ PK: `(playlist_id, video_id)`. UNIQUE `(playlist_id, position)`.
 
 UNIQUE `(video_id, reporter_id)` WHERE `status = 'OPEN'` (частичный индекс) — одна активная жалоба от пользователя на видео.
 
+### user_hidden_videos / user_blocked_channels
+
+Персональные настройки ленты (пункты «Не интересует» и «Не рекомендовать канал»).
+
+| Таблица | PK | Назначение |
+|---------|-----|------------|
+| `user_hidden_videos` | `(user_id, video_id)` | скрытое видео в ленте, поиске и списках канала |
+| `user_blocked_channels` | `(user_id, channel_id)` | видео канала не показываются зрителю в рекомендациях |
+
 ### media_jobs
 
 Очередь обработки превью (и будущих job-типов).

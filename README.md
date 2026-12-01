@@ -67,6 +67,9 @@ docker-compose. Стек заменён с Python + FastAPI на Java по со�
 | `GET/PUT` | `/api/v1/channels/{slug}/subscription` | состояние / подписка (JWT для PUT) |
 | `GET` | `/api/v1/channels/{slug}/videos` | видео канала |
 | `POST` | `/api/v1/videos/{id}/reports` | жалоба на видео (JWT) |
+| `POST/DELETE` | `/api/v1/videos/{id}/not-interested` | скрыть / вернуть видео в ленте (JWT) |
+| `POST` | `/api/v1/videos/{id}/block-channel` | не рекомендовать канал (JWT) |
+| `DELETE` | `/api/v1/channels/{slug}/recommendation-block` | снять блок рекомендаций канала (JWT) |
 | `GET` | `/api/v1/moderation/videos` | очередь публикаций `PENDING_MODERATION` (MODERATOR, ADMIN) |
 | `PATCH` | `/api/v1/moderation/videos/{id}` | одобрить (`APPROVE`) или отклонить (`REJECT`) |
 | `GET` | `/api/v1/moderation/reports` | очередь жалоб (MODERATOR, ADMIN) |

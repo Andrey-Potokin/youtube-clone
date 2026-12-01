@@ -150,14 +150,19 @@ public class VideoService {
     }
 
     @Transactional(readOnly = true)
-    public PagedResponse<VideoCardResponse> searchPublic(String query, int page, int size) {
+    public PagedResponse<VideoCardResponse> searchPublic(String query, int page, int size, Optional<UUID> viewerId) {
         String q = query != null ? query.trim() : "";
         if (q.length() < 2) {
             throw new ServiceException(HttpStatus.BAD_REQUEST, "Запрос — минимум 2 символа");
         }
         int safeSize = Math.min(Math.max(size, 1), 50);
+        UUID feedUserId = viewerId.orElse(null);
         try {
-            Page<VideoEntity> videos = videoRepository.searchPublic(q, PageRequest.of(page, safeSize));
+            Page<VideoEntity> videos = videoRepository.searchPublic(
+                    q,
+                    feedUserId,
+                    PageRequest.of(page, safeSize)
+            );
             var items = videos.getContent().stream().map(this::toCard).toList();
             return new PagedResponse<>(items, page, safeSize, videos.getTotalElements(), videos.getTotalPages());
         } catch (Exception e) {
@@ -166,9 +171,12 @@ public class VideoService {
     }
 
     @Transactional(readOnly = true)
-    public PagedResponse<VideoCardResponse> listPublicFeed(int page, int size) {
+    public PagedResponse<VideoCardResponse> listPublicFeed(int page, int size, Optional<UUID> viewerId) {
         int safeSize = Math.min(Math.max(size, 1), 50);
-        Page<VideoEntity> videos = videoRepository.findPublicFeed(PageRequest.of(page, safeSize));
+        Page<VideoEntity> videos = videoRepository.findPublicFeed(
+                viewerId.orElse(null),
+                PageRequest.of(page, safeSize)
+        );
         var items = videos.getContent().stream()
                 .map(this::toCard)
                 .toList();

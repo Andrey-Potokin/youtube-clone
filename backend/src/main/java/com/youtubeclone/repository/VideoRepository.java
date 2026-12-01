@@ -18,9 +18,15 @@ public interface VideoRepository extends JpaRepository<VideoEntity, UUID> {
             WHERE v.status = 'READY'
               AND v.visibility = 'PUBLIC'
               AND v.deletedAt IS NULL
+              AND (:userId IS NULL OR NOT EXISTS (
+                  SELECT 1 FROM UserHiddenVideoEntity hv
+                  WHERE hv.userId = :userId AND hv.videoId = v.id))
+              AND (:userId IS NULL OR NOT EXISTS (
+                  SELECT 1 FROM UserBlockedChannelEntity bc
+                  WHERE bc.userId = :userId AND bc.channelId = v.channelId))
             ORDER BY v.publishedAt DESC
             """)
-    Page<VideoEntity> findPublicFeed(Pageable pageable);
+    Page<VideoEntity> findPublicFeed(@Param("userId") UUID userId, Pageable pageable);
 
     @Query(
             value = """
@@ -30,6 +36,12 @@ public interface VideoRepository extends JpaRepository<VideoEntity, UUID> {
                       AND v.deleted_at IS NULL
                       AND to_tsvector('russian', v.title || ' ' || coalesce(v.description, ''))
                           @@ plainto_tsquery('russian', :query)
+                      AND (:userId IS NULL OR NOT EXISTS (
+                          SELECT 1 FROM user_hidden_videos hv
+                          WHERE hv.user_id = :userId AND hv.video_id = v.id))
+                      AND (:userId IS NULL OR NOT EXISTS (
+                          SELECT 1 FROM user_blocked_channels bc
+                          WHERE bc.user_id = :userId AND bc.channel_id = v.channel_id))
                     ORDER BY v.published_at DESC
                     """,
             countQuery = """
@@ -39,10 +51,20 @@ public interface VideoRepository extends JpaRepository<VideoEntity, UUID> {
                       AND v.deleted_at IS NULL
                       AND to_tsvector('russian', v.title || ' ' || coalesce(v.description, ''))
                           @@ plainto_tsquery('russian', :query)
+                      AND (:userId IS NULL OR NOT EXISTS (
+                          SELECT 1 FROM user_hidden_videos hv
+                          WHERE hv.user_id = :userId AND hv.video_id = v.id))
+                      AND (:userId IS NULL OR NOT EXISTS (
+                          SELECT 1 FROM user_blocked_channels bc
+                          WHERE bc.user_id = :userId AND bc.channel_id = v.channel_id))
                     """,
             nativeQuery = true
     )
-    Page<VideoEntity> searchPublic(@Param("query") String query, Pageable pageable);
+    Page<VideoEntity> searchPublic(
+            @Param("query") String query,
+            @Param("userId") UUID userId,
+            Pageable pageable
+    );
 
     @Query("""
             SELECT v FROM VideoEntity v
@@ -50,9 +72,19 @@ public interface VideoRepository extends JpaRepository<VideoEntity, UUID> {
               AND v.status = 'READY'
               AND v.visibility = 'PUBLIC'
               AND v.deletedAt IS NULL
+              AND (:userId IS NULL OR NOT EXISTS (
+                  SELECT 1 FROM UserHiddenVideoEntity hv
+                  WHERE hv.userId = :userId AND hv.videoId = v.id))
+              AND (:userId IS NULL OR NOT EXISTS (
+                  SELECT 1 FROM UserBlockedChannelEntity bc
+                  WHERE bc.userId = :userId AND bc.channelId = v.channelId))
             ORDER BY v.publishedAt DESC
             """)
-    Page<VideoEntity> findPublicChannelVideos(@Param("channelId") UUID channelId, Pageable pageable);
+    Page<VideoEntity> findPublicChannelVideos(
+            @Param("channelId") UUID channelId,
+            @Param("userId") UUID userId,
+            Pageable pageable
+    );
 
     @Query("""
             SELECT v FROM VideoEntity v

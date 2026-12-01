@@ -65,7 +65,11 @@ public class ChannelService {
         boolean owner = viewerId.map(id -> channel.getUserId().equals(id)).orElse(false);
         Page<VideoEntity> videos = owner
                 ? videoRepository.findOwnerChannelVideos(channel.getId(), PageRequest.of(page, safeSize))
-                : videoRepository.findPublicChannelVideos(channel.getId(), PageRequest.of(page, safeSize));
+                : videoRepository.findPublicChannelVideos(
+                        channel.getId(),
+                        viewerId.orElse(null),
+                        PageRequest.of(page, safeSize)
+                );
         List<VideoEntity> videoList = videos.getContent();
         if (owner) {
             Map<UUID, Long> commentCounts = commentCountsByVideoIds(videoList);

@@ -38,6 +38,7 @@ public class MeService {
     private final VideoService videoService;
     private final ChannelService channelService;
     private final VideoAccessService videoAccessService;
+    private final FeedPreferenceService feedPreferenceService;
 
     public MeService(
             ChannelRepository channelRepository,
@@ -46,7 +47,8 @@ public class MeService {
             SubscriptionRepository subscriptionRepository,
             VideoService videoService,
             ChannelService channelService,
-            VideoAccessService videoAccessService
+            VideoAccessService videoAccessService,
+            FeedPreferenceService feedPreferenceService
     ) {
         this.channelRepository = channelRepository;
         this.videoRepository = videoRepository;
@@ -55,6 +57,7 @@ public class MeService {
         this.videoService = videoService;
         this.channelService = channelService;
         this.videoAccessService = videoAccessService;
+        this.feedPreferenceService = feedPreferenceService;
     }
 
     @Transactional(readOnly = true)
@@ -104,6 +107,8 @@ public class MeService {
                 .filter(Objects::nonNull)
                 .filter(v -> "READY".equals(v.getStatus()))
                 .filter(v -> videoAccessService.canView(v, viewer))
+                .filter(v -> !feedPreferenceService.isVideoHiddenForUser(userId, v.getId()))
+                .filter(v -> !feedPreferenceService.isChannelBlockedForUser(userId, v.getChannelId()))
                 .map(videoService::toCard)
                 .toList();
         return new PagedResponse<>(
