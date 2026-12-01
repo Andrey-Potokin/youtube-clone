@@ -8,6 +8,6 @@ public record ModerateVideoRequest(
         @NotBlank
         @Pattern(regexp = "APPROVE|REJECT")
         String action,
-        @Size(max = 500) String resolutionNote
+        @Size(max = 2000) String resolutionNote
 ) {
 }

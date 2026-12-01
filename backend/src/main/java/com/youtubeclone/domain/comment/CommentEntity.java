@@ -32,6 +32,9 @@ public class CommentEntity {
     @Column(name = "is_hidden", nullable = false)
     private boolean hidden;
 
+    @Column(name = "like_count", nullable = false)
+    private long likeCount;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -99,5 +102,13 @@ public class CommentEntity {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public long getLikeCount() {
+        return likeCount;
+    }
+
+    public void setLikeCount(long likeCount) {
+        this.likeCount = likeCount;
     }
 }

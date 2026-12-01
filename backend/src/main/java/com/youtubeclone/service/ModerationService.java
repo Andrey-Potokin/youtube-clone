@@ -2,21 +2,27 @@ package com.youtubeclone.service;
 
 import com.youtubeclone.domain.channel.ChannelEntity;
 import com.youtubeclone.domain.comment.CommentEntity;
+import com.youtubeclone.domain.report.CommentReportEntity;
 import com.youtubeclone.domain.report.ReportEntity;
 import com.youtubeclone.domain.user.UserEntity;
 import com.youtubeclone.domain.video.VideoEntity;
 import com.youtubeclone.repository.ChannelRepository;
 import com.youtubeclone.repository.CommentRepository;
+import com.youtubeclone.repository.CommentReportRepository;
 import com.youtubeclone.repository.ReportRepository;
 import com.youtubeclone.repository.UserRepository;
 import com.youtubeclone.repository.VideoRepository;
 import com.youtubeclone.storage.ObjectStorageService;
 import com.youtubeclone.web.dto.CreateReportRequest;
 import com.youtubeclone.web.dto.ModerateVideoRequest;
+import com.youtubeclone.web.dto.ModerationCommentReportResponse;
 import com.youtubeclone.web.dto.ModerationReportResponse;
+import com.youtubeclone.web.dto.ModerationPendingVideoResponse;
 import com.youtubeclone.web.dto.ModerationVideoResponse;
+import com.youtubeclone.web.dto.PlaybackResponse;
 import com.youtubeclone.web.dto.PagedResponse;
 import com.youtubeclone.web.dto.ReportCreatedResponse;
+import com.youtubeclone.web.dto.ResolveCommentReportRequest;
 import com.youtubeclone.web.dto.ResolveReportRequest;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -38,8 +44,10 @@ public class ModerationService {
     private static final String STATUS_OPEN = "OPEN";
     private static final String STATUS_RESOLVED = "RESOLVED";
     private static final String STATUS_DISMISSED = "DISMISSED";
+    private static final String STATUS_PENDING_MODERATION = "PENDING_MODERATION";
 
     private final ReportRepository reportRepository;
+    private final CommentReportRepository commentReportRepository;
     private final VideoRepository videoRepository;
     private final VideoAccessService videoAccessService;
     private final UserRepository userRepository;
@@ -50,6 +58,7 @@ public class ModerationService {
 
     public ModerationService(
             ReportRepository reportRepository,
+            CommentReportRepository commentReportRepository,
             VideoRepository videoRepository,
             VideoAccessService videoAccessService,
             UserRepository userRepository,
@@ -59,6 +68,7 @@ public class ModerationService {
             ObjectStorageService objectStorageService
     ) {
         this.reportRepository = reportRepository;
+        this.commentReportRepository = commentReportRepository;
         this.videoRepository = videoRepository;
         this.videoAccessService = videoAccessService;
         this.userRepository = userRepository;
@@ -151,6 +161,67 @@ public class ModerationService {
         reportRepository.save(report);
     }
 
+    @Transactional(readOnly = true)
+    public PagedResponse<ModerationCommentReportResponse> listCommentReports(String status, int page, int size) {
+        String filter = status != null && !status.isBlank() ? status.trim().toUpperCase() : STATUS_OPEN;
+        int safeSize = Math.min(Math.max(size, 1), 50);
+        Page<CommentReportEntity> reports = commentReportRepository.findByStatusOrderByCreatedAtDesc(
+                filter,
+                PageRequest.of(page, safeSize)
+        );
+        if (reports.isEmpty()) {
+            return new PagedResponse<>(java.util.List.of(), page, safeSize, 0, 0);
+        }
+
+        Set<UUID> commentIds = reports.getContent().stream().map(CommentReportEntity::getCommentId).collect(Collectors.toSet());
+        Set<UUID> videoIds = reports.getContent().stream().map(CommentReportEntity::getVideoId).collect(Collectors.toSet());
+        Set<UUID> reporterIds = reports.getContent().stream().map(CommentReportEntity::getReporterId).collect(Collectors.toSet());
+
+        Map<UUID, CommentEntity> comments = commentRepository.findAllById(commentIds).stream()
+                .collect(Collectors.toMap(CommentEntity::getId, Function.identity()));
+        Map<UUID, VideoEntity> videos = videoRepository.findAllById(videoIds).stream()
+                .collect(Collectors.toMap(VideoEntity::getId, Function.identity()));
+        Map<UUID, UserEntity> reporters = userRepository.findAllById(reporterIds).stream()
+                .collect(Collectors.toMap(UserEntity::getId, Function.identity()));
+
+        Set<UUID> commentAuthorIds = comments.values().stream().map(CommentEntity::getUserId).collect(Collectors.toSet());
+        Map<UUID, UserEntity> commentAuthors = userRepository.findAllById(commentAuthorIds).stream()
+                .collect(Collectors.toMap(UserEntity::getId, Function.identity()));
+
+        var items = reports.getContent().stream()
+                .map(r -> toModerationCommentReport(r, comments, videos, reporters, commentAuthors))
+                .toList();
+
+        return new PagedResponse<>(items, page, safeSize, reports.getTotalElements(), reports.getTotalPages());
+    }
+
+    @Transactional
+    public void resolveCommentReport(UUID moderatorId, UUID reportId, ResolveCommentReportRequest request) {
+        CommentReportEntity report = commentReportRepository.findByIdAndStatus(reportId, STATUS_OPEN)
+                .orElseThrow(() -> new ServiceException(HttpStatus.NOT_FOUND, "Жалоба не найдена или уже закрыта"));
+
+        CommentEntity comment = commentRepository.findById(report.getCommentId())
+                .orElseThrow(() -> new ServiceException(HttpStatus.NOT_FOUND, "Комментарий не найден"));
+
+        Instant now = Instant.now();
+        report.setResolvedBy(moderatorId);
+        report.setResolvedAt(now);
+        if (request.resolutionNote() != null && !request.resolutionNote().isBlank()) {
+            report.setResolutionNote(request.resolutionNote().trim());
+        }
+
+        switch (request.action()) {
+            case "HIDE_COMMENT" -> {
+                comment.setHidden(true);
+                commentRepository.save(comment);
+                report.setStatus(STATUS_RESOLVED);
+            }
+            case "DISMISS" -> report.setStatus(STATUS_DISMISSED);
+            default -> throw new ServiceException(HttpStatus.BAD_REQUEST, "Неизвестное действие");
+        }
+        commentReportRepository.save(report);
+    }
+
     @Transactional
     public void setCommentHidden(UUID moderatorId, UUID commentId, boolean hidden) {
         CommentEntity comment = commentRepository.findById(commentId)
@@ -160,6 +231,31 @@ public class ModerationService {
     }
 
     @Transactional(readOnly = true)
+    public ModerationPendingVideoResponse getPendingVideo(UUID videoId) {
+        VideoEntity video = requirePendingModerationVideo(videoId);
+        ChannelEntity channel = channelRepository.findById(video.getChannelId()).orElse(null);
+        String thumbnailUrl = video.getThumbnailKey() != null
+                ? objectStorageService.presignedGetUrl(video.getThumbnailKey())
+                : null;
+        return new ModerationPendingVideoResponse(
+                video.getId(),
+                video.getTitle(),
+                video.getDescription(),
+                video.getStatus(),
+                video.getVisibility(),
+                channel != null ? channel.getTitle() : null,
+                channel != null ? channel.getSlug() : null,
+                thumbnailUrl,
+                video.getCreatedAt()
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public PlaybackResponse getPendingPlayback(UUID videoId) {
+        requirePendingModerationVideo(videoId);
+        return videoService.getModerationPlayback(videoId);
+    }
+
     public PagedResponse<ModerationVideoResponse> listPendingVideos(int page, int size) {
         int safeSize = Math.min(Math.max(size, 1), 50);
         Page<VideoEntity> videos = videoRepository.findModerationQueue(
@@ -194,6 +290,50 @@ public class ModerationService {
         }
     }
 
+    private static ModerationCommentReportResponse toModerationCommentReport(
+            CommentReportEntity report,
+            Map<UUID, CommentEntity> comments,
+            Map<UUID, VideoEntity> videos,
+            Map<UUID, UserEntity> reporters,
+            Map<UUID, UserEntity> commentAuthors
+    ) {
+        CommentEntity comment = comments.get(report.getCommentId());
+        VideoEntity video = videos.get(report.getVideoId());
+        UserEntity reporter = reporters.get(report.getReporterId());
+        UserEntity commentAuthor = comment != null ? commentAuthors.get(comment.getUserId()) : null;
+
+        String videoTitle = video != null ? video.getTitle() : "—";
+        String commentPreview = comment != null ? trimPreview(comment.getBody()) : "—";
+        String commentAuthorName = commentAuthor != null
+                ? (commentAuthor.getDisplayName() != null ? commentAuthor.getDisplayName() : commentAuthor.getEmail())
+                : "—";
+        String reporterName = reporter != null
+                ? (reporter.getDisplayName() != null ? reporter.getDisplayName() : reporter.getEmail())
+                : "—";
+
+        return new ModerationCommentReportResponse(
+                report.getId(),
+                report.getCommentId(),
+                report.getVideoId(),
+                videoTitle,
+                commentPreview,
+                commentAuthorName,
+                report.getReporterId(),
+                reporterName,
+                report.getReason(),
+                report.getStatus(),
+                report.getCreatedAt()
+        );
+    }
+
+    private static String trimPreview(String body) {
+        String trimmed = body != null ? body.trim() : "";
+        if (trimmed.length() <= 160) {
+            return trimmed;
+        }
+        return trimmed.substring(0, 157) + "…";
+    }
+
     private static ModerationReportResponse toModerationReport(
             ReportEntity report,
             Map<UUID, VideoEntity> videos,
@@ -222,6 +362,15 @@ public class ModerationService {
                 report.getStatus(),
                 report.getCreatedAt()
         );
+    }
+
+    private VideoEntity requirePendingModerationVideo(UUID videoId) {
+        VideoEntity video = videoRepository.findActiveById(videoId)
+                .orElseThrow(() -> new ServiceException(HttpStatus.NOT_FOUND, "Видео не найдено"));
+        if (!STATUS_PENDING_MODERATION.equals(video.getStatus())) {
+            throw new ServiceException(HttpStatus.CONFLICT, "Видео не в очереди модерации");
+        }
+        return video;
     }
 
     private ModerationVideoResponse toModerationVideo(VideoEntity video, Map<UUID, ChannelEntity> channels) {

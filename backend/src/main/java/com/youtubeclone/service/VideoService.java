@@ -207,6 +207,22 @@ public class VideoService {
         return new PlaybackResponse(videoId, playbackUrl, thumbnailUrl, playbackPresignMinutes);
     }
 
+    @Transactional(readOnly = true)
+    public PlaybackResponse getModerationPlayback(UUID videoId) {
+        VideoEntity video = loadVideo(videoId);
+        if (!STATUS_PENDING_MODERATION.equals(video.getStatus())) {
+            throw new ServiceException(HttpStatus.CONFLICT, "Видео не в очереди модерации");
+        }
+        if (video.getObjectKey() == null || video.getObjectKey().isBlank()) {
+            throw new ServiceException(HttpStatus.CONFLICT, "Файл видео не найден");
+        }
+        String playbackUrl = objectStorageService.presignedGetUrl(video.getObjectKey());
+        String thumbnailUrl = video.getThumbnailKey() != null
+                ? objectStorageService.presignedGetUrl(video.getThumbnailKey())
+                : null;
+        return new PlaybackResponse(videoId, playbackUrl, thumbnailUrl, playbackPresignMinutes);
+    }
+
     @Transactional
     public void recordView(UUID videoId, Optional<UUID> viewerId) {
         VideoEntity video = loadVideo(videoId);
@@ -271,6 +287,13 @@ public class VideoService {
                 ? objectStorageService.presignedGetUrl(video.getThumbnailKey())
                 : null;
         boolean owner = viewerId.map(id -> videoAccessService.isOwner(video, id)).orElse(false);
+        String moderationNote = null;
+        if (owner && "REJECTED".equals(video.getStatus())) {
+            String note = video.getModerationNote();
+            if (note != null && !note.isBlank()) {
+                moderationNote = note.trim();
+            }
+        }
         return new VideoDetailResponse(
                 video.getId(),
                 video.getTitle(),
@@ -284,7 +307,8 @@ public class VideoService {
                 video.getViewCount(),
                 video.getLikeCount(),
                 video.getPublishedAt(),
-                owner
+                owner,
+                moderationNote
         );
     }
 

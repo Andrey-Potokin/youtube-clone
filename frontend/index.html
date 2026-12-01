@@ -69,7 +69,7 @@
 
   <dialog id="report-dialog" class="auth-dialog">
     <form id="report-form" class="auth-form">
-      <h2>Жалоба на видео</h2>
+      <h2 id="report-dialog-title">Жалоба</h2>
       <label class="field">
         <span>Причина</span>
         <textarea id="report-reason" rows="4" maxlength="5000" required placeholder="Опишите, что не так с видео"></textarea>
@@ -80,6 +80,41 @@
         <button type="submit" class="btn-primary" id="report-submit">Отправить</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="mod-reject-dialog" class="auth-dialog">
+    <form id="mod-reject-form" class="auth-form">
+      <h2>Отклонение публикации</h2>
+      <p class="muted mod-reject-hint">Сообщение увидит владелец в личном кабинете и на странице видео.</p>
+      <label class="field">
+        <span>Причина</span>
+        <textarea id="mod-reject-reason" rows="4" maxlength="2000" required placeholder="Например: нарушение правил сообщества"></textarea>
+      </label>
+      <p id="mod-reject-error" class="form-error" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn-text" id="mod-reject-cancel">Отмена</button>
+        <button type="submit" class="btn-primary" id="mod-reject-submit">Отклонить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="mod-preview-dialog" class="mod-preview-dialog">
+    <div class="mod-preview-inner">
+      <header class="mod-preview-header">
+        <h2 id="mod-preview-title" class="mod-preview-title">Просмотр</h2>
+        <button type="button" class="btn-text mod-preview-close" id="mod-preview-close" aria-label="Закрыть">Закрыть</button>
+      </header>
+      <p id="mod-preview-meta" class="mod-preview-meta muted"></p>
+      <p id="mod-preview-error" class="form-error" hidden></p>
+      <div class="mod-preview-player-wrap">
+        <video id="mod-preview-video" class="mod-preview-video" controls playsinline preload="metadata"></video>
+      </div>
+      <p id="mod-preview-description" class="mod-preview-desc"></p>
+      <div class="dialog-actions mod-preview-actions">
+        <button type="button" class="btn-primary" id="mod-preview-approve">Одобрить</button>
+        <button type="button" class="btn-secondary" id="mod-preview-reject">Отклонить</button>
+      </div>
+    </div>
   </dialog>
 
   <script src="app.js"></script>

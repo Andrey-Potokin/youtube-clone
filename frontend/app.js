@@ -26,8 +26,25 @@ const reportReason = document.getElementById('report-reason');
 const reportError = document.getElementById('report-error');
 const reportCancel = document.getElementById('report-cancel');
 const reportSubmit = document.getElementById('report-submit');
+const modPreviewDialog = document.getElementById('mod-preview-dialog');
+const modPreviewClose = document.getElementById('mod-preview-close');
+const modPreviewTitle = document.getElementById('mod-preview-title');
+const modPreviewMeta = document.getElementById('mod-preview-meta');
+const modPreviewError = document.getElementById('mod-preview-error');
+const modPreviewVideo = document.getElementById('mod-preview-video');
+const modPreviewDescription = document.getElementById('mod-preview-description');
+const modPreviewApprove = document.getElementById('mod-preview-approve');
+const modPreviewReject = document.getElementById('mod-preview-reject');
+const modRejectDialog = document.getElementById('mod-reject-dialog');
+const modRejectForm = document.getElementById('mod-reject-form');
+const modRejectReason = document.getElementById('mod-reject-reason');
+const modRejectError = document.getElementById('mod-reject-error');
+const modRejectCancel = document.getElementById('mod-reject-cancel');
+const modRejectSubmit = document.getElementById('mod-reject-submit');
 
 let authMode = 'login';
+let modPreviewVideoId = null;
+let modRejectPendingResolve = null;
 let watchPollTimer = null;
 let watchPollInFlight = false;
 let toastHideTimer = null;
@@ -60,7 +77,10 @@ function setSession(auth) {
       roles: auth.roles || [],
     })
   );
+  cachedViewerChannelSlug = undefined;
+  cachedViewerChannelSlugUserId = null;
   updateAuthButton();
+  void resyncWatchPageAfterAuthChange();
 }
 
 function canModerate() {
@@ -77,7 +97,22 @@ function canAdmin() {
 function clearSession() {
   sessionStorage.removeItem(AUTH_KEY);
   sessionStorage.removeItem(USER_KEY);
+  cachedViewerChannelSlug = undefined;
+  cachedViewerChannelSlugUserId = null;
   updateAuthButton();
+  resyncWatchPageAfterAuthChange();
+}
+
+async function resyncWatchPageAfterAuthChange() {
+  const layout = document.getElementById('watch-layout');
+  if (!layout?.dataset.videoId) return;
+  try {
+    const detail = await api(`/videos/${layout.dataset.videoId}`);
+    await syncWatchOwnerUi(detail);
+    updateCommentFormVisibility();
+  } catch {
+    /* ignore */
+  }
 }
 
 function getTheme() {
@@ -1251,14 +1286,35 @@ async function renderChannelStudio() {
   }
 }
 
-async function moderatePublication(videoId, action) {
+function finishModRejectPrompt(note) {
+  const resolve = modRejectPendingResolve;
+  modRejectPendingResolve = null;
+  modRejectDialog?.close();
+  if (resolve) resolve(note);
+}
+
+function promptModerationRejectNote() {
+  return new Promise((resolve) => {
+    modRejectPendingResolve = resolve;
+    if (modRejectReason) modRejectReason.value = '';
+    if (modRejectError) {
+      modRejectError.hidden = true;
+      modRejectError.textContent = '';
+    }
+    if (modRejectSubmit) modRejectSubmit.disabled = false;
+    modRejectDialog?.showModal();
+    modRejectReason?.focus();
+  });
+}
+
+async function moderatePublication(videoId, action, options = {}) {
   let note;
   if (action === 'APPROVE') {
     note = null;
   } else {
-    const input = window.prompt('Сообщение автору видео (обязательно):', '');
-    if (input === null) return;
-    note = input.trim();
+    note = await promptModerationRejectNote();
+    if (note == null) return;
+    note = note.trim();
     if (!note) {
       alert('Укажите сообщение при отклонении.');
       return;
@@ -1271,9 +1327,80 @@ async function moderatePublication(videoId, action) {
         action === 'APPROVE' ? { action } : { action, resolutionNote: note }
       ),
     });
+    if (options.closePreview) {
+      closeModPreviewDialog();
+    }
+    if (action === 'REJECT') {
+      showToast('Видео отклонено. Сообщение отправлено автору.', 'success');
+    } else {
+      showToast('Видео одобрено.', 'success');
+    }
     await renderModeration();
   } catch (e) {
     alert(e.message);
+  }
+}
+
+function closeModPreviewDialog() {
+  if (modPreviewVideo) {
+    modPreviewVideo.pause();
+    modPreviewVideo.removeAttribute('src');
+    modPreviewVideo.load();
+  }
+  modPreviewVideoId = null;
+  if (modPreviewError) {
+    modPreviewError.hidden = true;
+    modPreviewError.textContent = '';
+  }
+  modPreviewDialog?.close();
+}
+
+async function openModPreview(videoId) {
+  if (!modPreviewDialog || !canModerate()) return;
+  modPreviewVideoId = videoId;
+  if (modPreviewTitle) modPreviewTitle.textContent = 'Загрузка…';
+  if (modPreviewMeta) modPreviewMeta.textContent = '';
+  if (modPreviewDescription) modPreviewDescription.textContent = '';
+  if (modPreviewError) {
+    modPreviewError.hidden = true;
+    modPreviewError.textContent = '';
+  }
+  if (modPreviewVideo) {
+    modPreviewVideo.pause();
+    modPreviewVideo.removeAttribute('src');
+    modPreviewVideo.load();
+  }
+  if (modPreviewApprove) modPreviewApprove.disabled = true;
+  if (modPreviewReject) modPreviewReject.disabled = true;
+  modPreviewDialog.showModal();
+  try {
+    const [detail, playback] = await Promise.all([
+      api(`/moderation/videos/${videoId}`),
+      api(`/moderation/videos/${videoId}/playback`),
+    ]);
+    if (modPreviewVideoId !== videoId) return;
+    if (modPreviewTitle) modPreviewTitle.textContent = detail.title || 'Видео';
+    const channel = detail.channelTitle || '—';
+    const vis = detail.visibility || '';
+    const when = detail.createdAt ? formatDate(detail.createdAt) : '';
+    if (modPreviewMeta) {
+      modPreviewMeta.textContent = [channel, vis, when].filter(Boolean).join(' · ');
+    }
+    if (modPreviewDescription) {
+      modPreviewDescription.textContent = detail.description?.trim() || 'Описание не указано.';
+    }
+    if (modPreviewVideo && playback.playbackUrl) {
+      modPreviewVideo.src = playback.playbackUrl;
+    }
+    if (modPreviewApprove) modPreviewApprove.disabled = false;
+    if (modPreviewReject) modPreviewReject.disabled = false;
+  } catch (e) {
+    if (modPreviewVideoId !== videoId) return;
+    if (modPreviewTitle) modPreviewTitle.textContent = 'Не удалось открыть';
+    if (modPreviewError) {
+      modPreviewError.textContent = e.message;
+      modPreviewError.hidden = false;
+    }
   }
 }
 
@@ -1287,26 +1414,35 @@ async function renderModeration() {
   }
   appEl.innerHTML = '<p class="muted">Загрузка…</p>';
   try {
-    const [pendingPage, reportsPage] = await Promise.all([
+    const [pendingPage, reportsPage, commentReportsPage] = await Promise.all([
       api('/moderation/videos?page=0&size=50'),
       api('/moderation/reports?status=OPEN&page=0&size=50'),
+      api('/moderation/comment-reports?status=OPEN&page=0&size=50'),
     ]);
     const pending = pendingPage.items || [];
     const reportItems = reportsPage.items || [];
+    const commentReportItems = commentReportsPage.items || [];
 
     const pendingRows = pending
       .map(
         (v) => `
       <tr data-video-id="${escapeHtml(v.id)}">
         <td>
-          ${v.thumbnailUrl ? `<img src="${escapeHtml(v.thumbnailUrl)}" alt="" class="mod-thumb" width="120">` : '<span class="muted">—</span>'}
+          ${
+            v.thumbnailUrl
+              ? `<button type="button" class="mod-thumb-btn mod-preview-open" data-id="${escapeHtml(v.id)}" aria-label="Смотреть: ${escapeHtml(v.title)}">
+            <img src="${escapeHtml(v.thumbnailUrl)}" alt="" class="mod-thumb" width="120">
+          </button>`
+              : `<button type="button" class="btn-text mod-preview-open" data-id="${escapeHtml(v.id)}">Смотреть</button>`
+          }
         </td>
         <td>
-          <a href="#/watch/${escapeHtml(v.id)}">${escapeHtml(v.title)}</a><br>
+          <button type="button" class="btn-text mod-preview-open mod-title-btn" data-id="${escapeHtml(v.id)}">${escapeHtml(v.title)}</button><br>
           <span class="muted">${escapeHtml(v.channelTitle || '')}</span>
         </td>
         <td>${escapeHtml(v.visibility || '')}</td>
         <td class="mod-actions">
+          <button type="button" class="btn-text mod-preview-open" data-id="${escapeHtml(v.id)}">Смотреть</button>
           <button type="button" class="btn-primary btn-approve-video" data-id="${escapeHtml(v.id)}">Одобрить</button>
           <button type="button" class="btn-secondary btn-reject-video" data-id="${escapeHtml(v.id)}">Отклонить</button>
         </td>
@@ -1342,11 +1478,39 @@ async function renderModeration() {
 
     const reportsSection =
       reportItems.length === 0
-        ? '<p class="empty-state">Нет открытых жалоб.</p>'
+        ? '<p class="empty-state">Нет открытых жалоб на видео.</p>'
         : `<div class="mod-table-wrap">
         <table class="mod-table">
           <thead><tr><th>Видео</th><th>Автор жалобы</th><th>Причина</th><th>Действия</th></tr></thead>
           <tbody>${reportRows}</tbody>
+        </table>
+      </div>`;
+
+    const commentReportRows = commentReportItems
+      .map(
+        (r) => `
+      <tr data-comment-report-id="${escapeHtml(r.id)}">
+        <td>
+          <a href="#/watch/${escapeHtml(r.videoId)}">${escapeHtml(r.videoTitle)}</a><br>
+          <span class="muted">@${escapeHtml(r.commentAuthorName)}: ${escapeHtml(r.commentPreview)}</span>
+        </td>
+        <td>${escapeHtml(r.reporterName)}</td>
+        <td class="mod-reason">${escapeHtml(r.reason)}</td>
+        <td class="mod-actions">
+          <button type="button" class="btn-secondary btn-hide-comment" data-id="${escapeHtml(r.id)}">Скрыть комментарий</button>
+          <button type="button" class="btn-text btn-dismiss-comment-report" data-id="${escapeHtml(r.id)}">Отклонить жалобу</button>
+        </td>
+      </tr>`
+      )
+      .join('');
+
+    const commentReportsSection =
+      commentReportItems.length === 0
+        ? '<p class="empty-state">Нет открытых жалоб на комментарии.</p>'
+        : `<div class="mod-table-wrap">
+        <table class="mod-table">
+          <thead><tr><th>Видео / комментарий</th><th>Автор жалобы</th><th>Причина</th><th>Действия</th></tr></thead>
+          <tbody>${commentReportRows}</tbody>
         </table>
       </div>`;
 
@@ -1357,10 +1521,17 @@ async function renderModeration() {
         ${pendingSection}
       </section>
       <section class="mod-section">
-        <h2 class="mod-section-title">Открытые жалобы</h2>
+        <h2 class="mod-section-title">Жалобы на видео</h2>
         ${reportsSection}
+      </section>
+      <section class="mod-section">
+        <h2 class="mod-section-title">Жалобы на комментарии</h2>
+        ${commentReportsSection}
       </section>`;
 
+    appEl.querySelectorAll('.mod-preview-open').forEach((btn) => {
+      btn.addEventListener('click', () => openModPreview(btn.dataset.id));
+    });
     appEl.querySelectorAll('.btn-approve-video').forEach((btn) => {
       btn.addEventListener('click', () => moderatePublication(btn.dataset.id, 'APPROVE'));
     });
@@ -1372,6 +1543,12 @@ async function renderModeration() {
     });
     appEl.querySelectorAll('.btn-dismiss-report').forEach((btn) => {
       btn.addEventListener('click', () => resolveReport(btn.dataset.id, 'DISMISS'));
+    });
+    appEl.querySelectorAll('.btn-hide-comment').forEach((btn) => {
+      btn.addEventListener('click', () => resolveCommentReport(btn.dataset.id, 'HIDE_COMMENT'));
+    });
+    appEl.querySelectorAll('.btn-dismiss-comment-report').forEach((btn) => {
+      btn.addEventListener('click', () => resolveCommentReport(btn.dataset.id, 'DISMISS'));
     });
   } catch (e) {
     appEl.innerHTML = `<h1 class="page-title">Модерация</h1><p class="form-error">${escapeHtml(e.message)}</p>`;
@@ -1478,14 +1655,66 @@ async function resolveReport(reportId, action) {
   }
 }
 
-let reportTargetVideoId = null;
+async function resolveCommentReport(reportId, action) {
+  const note =
+    action === 'HIDE_COMMENT'
+      ? 'Комментарий скрыт по результатам модерации'
+      : 'Жалоба отклонена';
+  try {
+    await api(`/moderation/comment-reports/${reportId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ action, resolutionNote: note }),
+    });
+    await renderModeration();
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+/** @type {{ kind: 'video' | 'comment', videoId: string | null, commentId: string | null }} */
+let reportTarget = { kind: 'video', videoId: null, commentId: null };
+
+const ICON_THUMB_UP =
+  '<svg class="yt-icon" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M1 21h4V9H1v12zm22-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L14.17 1 7.59 7.59C7.22 7.95 7 8.45 7 9v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-2z"/></svg>';
+const ICON_THUMB_DOWN =
+  '<svg class="yt-icon" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15 3H6c-.83 0-1.54.5-1.84 1.22l-3.02 7.05c-.09.23-.14.47-.14.73v2c0 1.1.9 2 2 2h6.31l-.95 4.57-.03.32c0 .41.17.79.44 1.06L9.83 23 16.41 16.41c.37-.36.59-.86.59-1.41V5c0-1.1-.9-2-2-2z"/></svg>';
+const ICON_FLAG =
+  '<svg class="yt-icon" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z"/></svg>';
+
+let watchCommentSort = 'top';
+let watchSidebarFilter = 'all';
+const expandedCommentReplies = new Set();
+let cachedViewerChannelSlug = undefined;
+let cachedViewerChannelSlugUserId = null;
 
 function openReportDialog(videoId) {
   if (!getToken()) {
     openAuth();
     return;
   }
-  reportTargetVideoId = videoId;
+  reportTarget = { kind: 'video', videoId, commentId: null };
+  const titleEl = document.getElementById('report-dialog-title');
+  if (titleEl) titleEl.textContent = 'Жалоба на видео';
+  if (reportReason) {
+    reportReason.placeholder = 'Опишите, что не так с видео';
+  }
+  reportReason.value = '';
+  reportError.hidden = true;
+  reportSubmit.disabled = false;
+  reportDialog.showModal();
+}
+
+function openCommentReportDialog(videoId, commentId) {
+  if (!getToken()) {
+    openAuth();
+    return;
+  }
+  reportTarget = { kind: 'comment', videoId, commentId };
+  const titleEl = document.getElementById('report-dialog-title');
+  if (titleEl) titleEl.textContent = 'Жалоба на комментарий';
+  if (reportReason) {
+    reportReason.placeholder = 'Опишите, что не так с комментарием';
+  }
   reportReason.value = '';
   reportError.hidden = true;
   reportSubmit.disabled = false;
@@ -1513,6 +1742,21 @@ async function toggleChannelSubscription(slug) {
   try {
     await api(`/channels/${encodeURIComponent(slug)}/subscription`, { method: 'PUT' });
     await renderChannel(slug);
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+async function toggleWatchSubscription(slug, owner) {
+  if (!getToken()) {
+    openAuth();
+    return;
+  }
+  try {
+    await api(`/channels/${encodeURIComponent(slug)}/subscription`, { method: 'PUT' });
+    const subDetail = { channelSlug: slug, owner: Boolean(owner) };
+    await refreshWatchSubscribe(subDetail);
+    await refreshWatchChannelStats(subDetail);
   } catch (e) {
     alert(e.message);
   }
@@ -1833,6 +2077,12 @@ function watchStatusBannerText(detail) {
     case 'PENDING_MODERATION':
       return 'Видео на модерации. После одобрения оно появится в ленте (если публичное).';
     case 'REJECTED':
+      if (detail.owner) {
+        const note = (detail.moderationNote || '').trim();
+        if (note) {
+          return `Публикация отклонена. Сообщение модератора: ${note}`;
+        }
+      }
       return 'Публикация отклонена модератором.';
     case 'FAILED':
       return 'Не удалось обработать видео. Попробуйте загрузить файл ещё раз.';
@@ -1855,26 +2105,431 @@ function patchWatchStatusBanner(detail) {
 }
 
 function patchWatchMeta(detail) {
-  const metaEl = document.getElementById('watch-meta');
-  if (metaEl) {
-    const meta = [
-      detail.channelTitle,
-      formatViews(detail.viewCount),
-      formatLikes(detail.likeCount),
-      formatDate(detail.publishedAt),
-    ]
-      .filter(Boolean)
-      .join(' · ');
-    metaEl.textContent = meta;
+  const statsEl = document.getElementById('watch-info-stats');
+  if (statsEl) {
+    const parts = [formatViews(detail.viewCount), formatRelativeTime(detail.publishedAt)].filter(Boolean);
+    statsEl.textContent = parts.join(' · ');
+  }
+  const descEl = document.getElementById('watch-desc');
+  if (descEl && descEl.dataset.bound !== '1') {
+    descEl.textContent = detail.description || '';
   }
 }
 
-function updateReportButtonVisibility(detail) {
-  const reportBtn = document.getElementById('report-btn');
-  if (!reportBtn) return;
-  const showReport = Boolean(getToken()) && detail.owner !== true;
-  reportBtn.hidden = !showReport;
-  reportBtn.disabled = !showReport;
+function updateWatchMoreMenu(detail) {
+  const reportItem = document.getElementById('watch-menu-report');
+  const wrap = document.getElementById('watch-more-wrap');
+  const playlistWrap = document.getElementById('playlist-add-wrap');
+  const flagBtn = document.getElementById('watch-more-btn');
+  const showReport = Boolean(getToken()) && !isWatchVideoOwner(detail);
+  if (reportItem) {
+    reportItem.hidden = !showReport;
+    reportItem.disabled = !showReport;
+  }
+  const showPlaylist = playlistWrap && !playlistWrap.hidden;
+  if (wrap) {
+    wrap.hidden = !(showReport || showPlaylist);
+  }
+  if (flagBtn) {
+    if (showReport && !showPlaylist) {
+      flagBtn.setAttribute('aria-label', 'Пожаловаться');
+      flagBtn.removeAttribute('aria-haspopup');
+    } else {
+      flagBtn.setAttribute('aria-label', 'Дополнительные действия');
+      flagBtn.setAttribute('aria-haspopup', 'menu');
+    }
+  }
+}
+
+function renderWatchRelatedItem(v, currentId) {
+  if (v.id === currentId) return '';
+  const thumb = v.thumbnailUrl
+    ? `<img src="${escapeHtml(v.thumbnailUrl)}" alt="" loading="lazy">`
+    : '<div class="thumb-placeholder">Нет превью</div>';
+  const channelHref = v.channelSlug ? `#/channel/${escapeHtml(v.channelSlug)}` : null;
+  const channelLine = channelHref
+    ? `<a href="${channelHref}" class="channel-link">${escapeHtml(v.channelTitle || '')}</a>`
+    : `<span>${escapeHtml(v.channelTitle || '')}</span>`;
+  const meta = [formatViewsCompact(v.viewCount), formatRelativeTime(v.publishedAt)].filter(Boolean).join(' · ');
+  return `
+    <article class="watch-related-item">
+      <a class="watch-related-thumb" href="#/watch/${escapeHtml(v.id)}">${thumb}</a>
+      <div class="watch-related-meta">
+        <a class="watch-related-title" href="#/watch/${escapeHtml(v.id)}">${escapeHtml(v.title)}</a>
+        <p class="watch-related-channel muted">${channelLine}</p>
+        <p class="watch-related-stats muted">${escapeHtml(meta)}</p>
+      </div>
+    </article>`;
+}
+
+async function loadWatchSidebar(detail, filter) {
+  const list = document.getElementById('watch-related-list');
+  if (!list) return;
+  list.innerHTML = '<p class="muted">Загрузка…</p>';
+  try {
+    let items = [];
+    if (filter === 'channel' && detail.channelSlug) {
+      const page = await api(`/channels/${encodeURIComponent(detail.channelSlug)}/videos?page=0&size=25`);
+      items = page.items || [];
+    } else {
+      const page = await api('/videos?page=0&size=25');
+      items = page.items || [];
+    }
+    const html = items.map((v) => renderWatchRelatedItem(v, detail.id)).filter(Boolean).join('');
+    list.innerHTML = html || '<p class="muted">Нет других видео</p>';
+  } catch (e) {
+    list.innerHTML = `<p class="form-error">${escapeHtml(e.message)}</p>`;
+  }
+}
+
+function wireWatchSidebarFilters(detail) {
+  const wrap = document.getElementById('watch-sidebar-filters');
+  if (!wrap) return;
+  wrap.querySelectorAll('[data-sidebar-filter]').forEach((btn) => {
+    btn.classList.toggle('watch-filter-chip--active', btn.dataset.sidebarFilter === watchSidebarFilter);
+    btn.addEventListener('click', () => {
+      const next = btn.dataset.sidebarFilter;
+      if (!next || next === watchSidebarFilter) return;
+      watchSidebarFilter = next;
+      wrap.querySelectorAll('[data-sidebar-filter]').forEach((b) => {
+        b.classList.toggle('watch-filter-chip--active', b.dataset.sidebarFilter === watchSidebarFilter);
+      });
+      loadWatchSidebar(detail, watchSidebarFilter);
+    });
+  });
+}
+
+async function refreshWatchChannelStats(detail) {
+  const el = document.getElementById('watch-channel-subs');
+  if (!el) return;
+  if (!detail?.channelSlug) {
+    el.textContent = '';
+    return;
+  }
+  try {
+    const channel = await api(`/channels/${encodeURIComponent(detail.channelSlug)}`);
+    const subs = channel.subscriberCount ?? 0;
+    el.textContent = `${new Intl.NumberFormat('ru-RU').format(subs)} ${pluralRu(subs, 'подписчик', 'подписчика', 'подписчиков')}`;
+  } catch {
+    el.textContent = '';
+  }
+}
+
+async function refreshWatchSubscribe(detail) {
+  const btn = document.getElementById('watch-subscribe-btn');
+  const channelRow = document.querySelector('.watch-channel-row');
+  if (!btn) return;
+  if (!detail?.channelSlug || isWatchVideoOwner(detail)) {
+    btn.hidden = true;
+    btn.setAttribute('aria-hidden', 'true');
+    channelRow?.classList.add('watch-channel-row--owner');
+    return;
+  }
+  channelRow?.classList.remove('watch-channel-row--owner');
+  btn.hidden = false;
+  btn.removeAttribute('aria-hidden');
+  if (!getToken()) {
+    btn.textContent = 'Подписаться';
+    btn.className = 'btn-watch-subscribe';
+    return;
+  }
+  try {
+    const state = await api(`/channels/${encodeURIComponent(detail.channelSlug)}/subscription`);
+    if (state.subscribed) {
+      btn.textContent = 'Вы подписаны';
+      btn.className = 'btn-watch-subscribe btn-watch-subscribe--active';
+    } else {
+      btn.textContent = 'Подписаться';
+      btn.className = 'btn-watch-subscribe';
+    }
+  } catch {
+    btn.textContent = 'Подписаться';
+  }
+}
+
+function applyVideoReactionUi(state) {
+  const likeBtn = document.getElementById('like-btn');
+  const dislikeBtn = document.getElementById('dislike-btn');
+  const countEl = document.getElementById('like-count');
+  if (likeBtn) {
+    likeBtn.classList.toggle('watch-reaction--active', Boolean(state.liked));
+    likeBtn.setAttribute('aria-pressed', state.liked ? 'true' : 'false');
+  }
+  if (dislikeBtn) {
+    dislikeBtn.classList.toggle('watch-reaction--active', Boolean(state.disliked));
+    dislikeBtn.setAttribute('aria-pressed', state.disliked ? 'true' : 'false');
+  }
+  if (countEl) {
+    countEl.textContent = formatCountNumber(state.likeCount);
+  }
+}
+
+async function toggleDislike(videoId) {
+  if (!getToken()) {
+    openAuth();
+    return;
+  }
+  try {
+    const state = await api(`/videos/${videoId}/dislike`, { method: 'PUT' });
+    applyVideoReactionUi(state);
+    patchWatchMetaFromLike(state.likeCount);
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+function formatCommentLikes(n) {
+  if (!n) return '';
+  return new Intl.NumberFormat('ru-RU').format(n);
+}
+
+function formatCountNumber(n) {
+  if (n == null || Number(n) <= 0) return '';
+  return new Intl.NumberFormat('ru-RU').format(Number(n));
+}
+
+async function ensureViewerChannelSlug() {
+  const user = getUser();
+  if (!user?.userId || !getToken()) {
+    cachedViewerChannelSlug = undefined;
+    cachedViewerChannelSlugUserId = null;
+    return null;
+  }
+  if (cachedViewerChannelSlugUserId === user.userId && cachedViewerChannelSlug !== undefined) {
+    return cachedViewerChannelSlug;
+  }
+  try {
+    const ch = await api('/me/channel');
+    cachedViewerChannelSlug = ch?.slug || null;
+    cachedViewerChannelSlugUserId = user.userId;
+  } catch {
+    cachedViewerChannelSlug = null;
+    cachedViewerChannelSlugUserId = user.userId;
+  }
+  return cachedViewerChannelSlug;
+}
+
+function isWatchVideoOwner(detail) {
+  if (detail?.owner === true) return true;
+  const layout = document.getElementById('watch-layout');
+  const videoSlug = detail?.channelSlug || layout?.dataset.channelSlug || '';
+  return Boolean(videoSlug && cachedViewerChannelSlug && videoSlug === cachedViewerChannelSlug);
+}
+
+async function syncWatchOwnerUi(detail) {
+  if (getToken()) {
+    await ensureViewerChannelSlug();
+  }
+  const isOwner = isWatchVideoOwner(detail);
+  const layout = document.getElementById('watch-layout');
+  if (layout) {
+    layout.dataset.owner = isOwner ? '1' : '0';
+  }
+  const ctx = {
+    channelSlug: detail?.channelSlug || layout?.dataset.channelSlug,
+    owner: isOwner,
+  };
+  updateWatchMoreMenu(ctx);
+  await refreshWatchSubscribe(ctx);
+  return { ...detail, owner: isOwner };
+}
+
+function updateCommentsCountLabel(total) {
+  const countNum = document.getElementById('comments-count-num');
+  if (countNum) {
+    const n = Number(total) || 0;
+    if (n > 0) {
+      countNum.textContent = formatCountNumber(n);
+      countNum.hidden = false;
+    } else {
+      countNum.textContent = '';
+      countNum.hidden = true;
+    }
+    return;
+  }
+  const countLabel = document.getElementById('comments-count-label');
+  if (!countLabel) return;
+  const n = Number(total) || 0;
+  countLabel.textContent = 'Комментарии';
+  if (n > 0) {
+    countLabel.append(document.createTextNode(' '));
+    const span = document.createElement('span');
+    span.className = 'comments-count-num';
+    span.textContent = formatCountNumber(n);
+    countLabel.append(span);
+  }
+}
+
+function applyCommentReactionUi(commentId, state) {
+  const row = document.querySelector(`.comment-item[data-comment-id="${commentId}"]`);
+  if (!row) return;
+  const likeBtn = row.querySelector('.comment-like-btn');
+  const dislikeBtn = row.querySelector('.comment-dislike-btn');
+  const countEl = row.querySelector('.comment-like-count');
+  if (likeBtn) likeBtn.classList.toggle('watch-reaction--active', state.liked);
+  if (dislikeBtn) dislikeBtn.classList.toggle('watch-reaction--active', state.disliked);
+  if (countEl) countEl.textContent = formatCommentLikes(state.likeCount);
+}
+
+async function toggleCommentReaction(videoId, commentId, type) {
+  if (!getToken()) {
+    openAuth();
+    return;
+  }
+  const path =
+    type === 'like'
+      ? `/videos/${videoId}/comments/${commentId}/like`
+      : `/videos/${videoId}/comments/${commentId}/dislike`;
+  try {
+    const state = await api(path, { method: 'PUT' });
+    applyCommentReactionUi(commentId, state);
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+function buildCommentRow(c, videoId, options = {}) {
+  const { isReply = false } = options;
+  const li = document.createElement('li');
+  li.className = isReply ? 'comment-item comment-item--reply' : 'comment-item';
+  li.dataset.commentId = c.id;
+
+  const avatar = document.createElement('div');
+  avatar.className = 'comment-avatar';
+  avatar.textContent = channelInitial(c.authorName || 'U');
+  avatar.setAttribute('aria-hidden', 'true');
+
+  const bodyWrap = document.createElement('div');
+  bodyWrap.className = 'comment-content';
+
+  const head = document.createElement('div');
+  head.className = 'comment-head';
+  const author = document.createElement('span');
+  author.className = 'comment-author';
+  author.textContent = c.authorName || 'Пользователь';
+  const time = document.createElement('span');
+  time.className = 'comment-time muted';
+  time.textContent = formatRelativeTime(c.createdAt);
+  head.append(author, document.createTextNode(' '), time);
+
+  if (canModerate()) {
+    const hideBtn = document.createElement('button');
+    hideBtn.type = 'button';
+    hideBtn.className = 'btn-text comment-mod-hide-btn';
+    hideBtn.textContent = 'Удалить (мод.)';
+    hideBtn.addEventListener('click', () => hideComment(c.id, videoId));
+    head.append(hideBtn);
+  }
+
+  const text = document.createElement('p');
+  text.className = 'comment-body';
+  text.textContent = c.body;
+
+  const actions = document.createElement('div');
+  actions.className = 'comment-actions';
+
+  const likeBtn = document.createElement('button');
+  likeBtn.type = 'button';
+  likeBtn.className = 'btn-icon comment-like-btn' + (c.liked ? ' watch-reaction--active' : '');
+  likeBtn.innerHTML = ICON_THUMB_UP;
+  likeBtn.setAttribute('aria-label', 'Нравится');
+  const likeCount = document.createElement('span');
+  likeCount.className = 'comment-like-count';
+  likeCount.textContent = formatCommentLikes(c.likeCount);
+
+  const dislikeBtn = document.createElement('button');
+  dislikeBtn.type = 'button';
+  dislikeBtn.className = 'btn-icon comment-dislike-btn' + (c.disliked ? ' watch-reaction--active' : '');
+  dislikeBtn.innerHTML = ICON_THUMB_DOWN;
+  dislikeBtn.setAttribute('aria-label', 'Не нравится');
+
+  if (!isReply) {
+    const replyBtn = document.createElement('button');
+    replyBtn.type = 'button';
+    replyBtn.className = 'btn-text comment-reply-btn';
+    replyBtn.textContent = 'Ответить';
+    actions.append(likeBtn, likeCount, dislikeBtn, replyBtn);
+  } else {
+    actions.append(likeBtn, likeCount, dislikeBtn);
+  }
+
+  if (!isReply && getToken()) {
+    const moreWrap = document.createElement('div');
+    moreWrap.className = 'comment-menu-wrap';
+    const moreBtn = document.createElement('button');
+    moreBtn.type = 'button';
+    moreBtn.className = 'btn-icon comment-more-btn';
+    moreBtn.setAttribute('aria-label', 'Действия');
+    moreBtn.innerHTML = CARD_MENU_ICON;
+    const menu = document.createElement('div');
+    menu.className = 'comment-menu';
+    menu.hidden = true;
+    menu.innerHTML = `<button type="button" class="comment-menu-report">Пожаловаться</button>`;
+    moreWrap.append(moreBtn, menu);
+    actions.append(moreWrap);
+  }
+
+  bodyWrap.append(head, text, actions);
+
+  if (!isReply && c.replyCount > 0) {
+    const repliesToggle = document.createElement('button');
+    repliesToggle.type = 'button';
+    repliesToggle.className = 'comment-replies-toggle';
+    const expanded = expandedCommentReplies.has(c.id);
+    repliesToggle.textContent = formatRepliesToggleLabel(c.replyCount, expanded);
+    repliesToggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    repliesToggle.dataset.parentId = c.id;
+    repliesToggle.dataset.replyCount = String(c.replyCount);
+    bodyWrap.appendChild(repliesToggle);
+
+    const repliesList = document.createElement('ul');
+    repliesList.className = 'comment-replies-list';
+    repliesList.dataset.parentId = c.id;
+    repliesList.hidden = true;
+    bodyWrap.appendChild(repliesList);
+    if (expanded) {
+      repliesList.hidden = false;
+      loadCommentReplies(videoId, c.id, repliesList);
+    }
+  }
+
+  li.append(avatar, bodyWrap);
+  return li;
+}
+
+function pluralRu(n, one, few, many) {
+  const mod10 = n % 10;
+  const mod100 = n % 100;
+  if (mod10 === 1 && mod100 !== 11) return one;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return few;
+  return many;
+}
+
+function formatRepliesToggleLabel(count, expanded) {
+  if (expanded) {
+    return 'Свернуть';
+  }
+  const n = Number(count) || 0;
+  if (n <= 0) {
+    return 'Ответы';
+  }
+  return `Ответов ${formatCountNumber(n)}`;
+}
+
+async function loadCommentReplies(videoId, parentId, listEl) {
+  listEl.innerHTML = '<li class="muted">Загрузка…</li>';
+  try {
+    const page = await api(`/videos/${videoId}/comments?parentId=${parentId}&page=0&size=50`);
+    listEl.replaceChildren();
+    for (const c of page.items || []) {
+      listEl.appendChild(buildCommentRow(c, videoId, { isReply: true }));
+    }
+    if (!page.items?.length) {
+      listEl.innerHTML = '<li class="muted">Нет ответов</li>';
+    }
+  } catch (e) {
+    listEl.innerHTML = `<li class="form-error">${escapeHtml(e.message)}</li>`;
+  }
 }
 
 async function addVideoToPlaylist(videoId, playlistId) {
@@ -1911,6 +2566,10 @@ function hidePlaylistAddUi() {
   if (select) select.hidden = true;
   if (btn) btn.hidden = true;
   if (hint) hint.hidden = true;
+  const layout = document.getElementById('watch-layout');
+  if (layout?.dataset.videoId) {
+    void resyncWatchPageAfterAuthChange();
+  }
 }
 
 async function refreshPlaylistAddUi(detail) {
@@ -1952,6 +2611,8 @@ async function refreshPlaylistAddUi(detail) {
     select.hidden = false;
     btn.hidden = false;
     hint.hidden = true;
+    updateWatchMoreMenu(detail);
+    await refreshWatchSubscribe(detail);
   } catch {
     hidePlaylistAddUi();
   }
@@ -1970,20 +2631,50 @@ function updateCommentFormVisibility() {
   }
 }
 
-function ensureWatchEngagementDelegation(box) {
-  if (box.dataset.delegate === '1') {
-    return;
-  }
-  box.dataset.delegate = '1';
-  box.addEventListener('click', (e) => {
-    const videoId = box.dataset.videoId;
+let watchPageDelegateBound = false;
+
+function ensureWatchPageDelegation() {
+  if (watchPageDelegateBound) return;
+  watchPageDelegateBound = true;
+  appEl.addEventListener('click', (e) => {
+    const layout = document.getElementById('watch-layout');
+    if (!layout) return;
+    const videoId = layout.dataset.videoId;
     if (!videoId) return;
+
     if (e.target.closest('#like-btn')) {
       toggleLike(videoId);
       return;
     }
-    if (e.target.closest('#report-btn')) {
+    if (e.target.closest('#dislike-btn')) {
+      toggleDislike(videoId);
+      return;
+    }
+    if (e.target.closest('#watch-more-btn')) {
+      e.stopPropagation();
+      const menu = document.getElementById('watch-more-menu');
+      const btn = document.getElementById('watch-more-btn');
+      const reportItem = document.getElementById('watch-menu-report');
+      const playlistWrap = document.getElementById('playlist-add-wrap');
+      const showReport = reportItem && !reportItem.hidden;
+      const showPlaylist = playlistWrap && !playlistWrap.hidden;
+      if (showReport && !showPlaylist) {
+        openReportDialog(videoId);
+        return;
+      }
+      if (!menu) return;
+      const willOpen = menu.hidden;
+      document.querySelectorAll('.comment-menu').forEach((m) => {
+        m.hidden = true;
+      });
+      menu.hidden = !willOpen;
+      if (btn) btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      return;
+    }
+    if (e.target.closest('#watch-menu-report')) {
       e.preventDefault();
+      const menu = document.getElementById('watch-more-menu');
+      if (menu) menu.hidden = true;
       openReportDialog(videoId);
       return;
     }
@@ -1993,26 +2684,152 @@ function ensureWatchEngagementDelegation(box) {
       addVideoToPlaylist(videoId, selectEl ? selectEl.value : '');
       return;
     }
+    if (e.target.closest('#watch-subscribe-btn')) {
+      const slug = layout.dataset.channelSlug;
+      const owner = layout.dataset.owner === '1';
+      if (slug) toggleWatchSubscription(slug, owner);
+      return;
+    }
+
+    const commentLike = e.target.closest('.comment-like-btn');
+    if (commentLike) {
+      const row = commentLike.closest('.comment-item');
+      if (row?.dataset.commentId) toggleCommentReaction(videoId, row.dataset.commentId, 'like');
+      return;
+    }
+    const commentDislike = e.target.closest('.comment-dislike-btn');
+    if (commentDislike) {
+      const row = commentDislike.closest('.comment-item');
+      if (row?.dataset.commentId) toggleCommentReaction(videoId, row.dataset.commentId, 'dislike');
+      return;
+    }
+    const replyBtn = e.target.closest('.comment-reply-btn');
+    if (replyBtn) {
+      const row = replyBtn.closest('.comment-item');
+      openReplyForm(videoId, row?.dataset.commentId, row);
+      return;
+    }
+    const repliesToggle = e.target.closest('.comment-replies-toggle');
+    if (repliesToggle) {
+      const parentId = repliesToggle.dataset.parentId;
+      const list = layout.querySelector(`.comment-replies-list[data-parent-id="${parentId}"]`);
+      if (!parentId || !list) return;
+      const count = repliesToggle.dataset.replyCount || '0';
+      if (expandedCommentReplies.has(parentId)) {
+        expandedCommentReplies.delete(parentId);
+        list.hidden = true;
+        list.replaceChildren();
+        repliesToggle.textContent = formatRepliesToggleLabel(count, false);
+        repliesToggle.setAttribute('aria-expanded', 'false');
+      } else {
+        expandedCommentReplies.add(parentId);
+        list.hidden = false;
+        repliesToggle.textContent = formatRepliesToggleLabel(count, true);
+        repliesToggle.setAttribute('aria-expanded', 'true');
+        loadCommentReplies(videoId, parentId, list);
+      }
+      return;
+    }
+    const commentMore = e.target.closest('.comment-more-btn');
+    if (commentMore) {
+      e.stopPropagation();
+      const menu = commentMore.parentElement?.querySelector('.comment-menu');
+      if (menu) menu.hidden = !menu.hidden;
+      return;
+    }
+    if (e.target.closest('.comment-menu-report')) {
+      const row = e.target.closest('.comment-item');
+      const menu = e.target.closest('.comment-menu');
+      if (menu) menu.hidden = true;
+      if (row?.dataset.commentId) openCommentReportDialog(videoId, row.dataset.commentId);
+      return;
+    }
+
     const revokeBtn = e.target.closest('.video-access-revoke');
     if (revokeBtn) {
-      e.preventDefault();
       const targetUserId = revokeBtn.getAttribute('data-user-id');
       if (targetUserId) revokeVideoAccess(videoId, targetUserId);
     }
   });
-  const form = box.querySelector('#comment-form');
-  if (form) {
-    form.addEventListener('submit', (ev) => {
-      const id = box.dataset.videoId;
-      if (id) submitComment(ev, id);
-    });
+
+  appEl.addEventListener('change', (e) => {
+    if (e.target.id === 'comment-sort-select') {
+      const layout = document.getElementById('watch-layout');
+      watchCommentSort = e.target.value === 'newest' ? 'newest' : 'top';
+      if (layout?.dataset.videoId) loadComments(layout.dataset.videoId);
+    }
+  });
+
+  appEl.addEventListener('submit', (e) => {
+    const layout = document.getElementById('watch-layout');
+    if (!layout?.dataset.videoId) return;
+    const videoId = layout.dataset.videoId;
+    if (e.target.id === 'comment-form') {
+      submitComment(e, videoId);
+    } else if (e.target.classList.contains('comment-reply-form')) {
+      submitReply(e, videoId);
+    } else if (e.target.id === 'video-access-form') {
+      submitVideoAccessGrant(e, videoId);
+    }
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#watch-more-wrap')) {
+      const menu = document.getElementById('watch-more-menu');
+      const btn = document.getElementById('watch-more-btn');
+      if (menu) menu.hidden = true;
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+    }
+    if (!e.target.closest('.comment-menu-wrap')) {
+      document.querySelectorAll('.comment-menu').forEach((m) => {
+        m.hidden = true;
+      });
+    }
+  });
+}
+
+function openReplyForm(videoId, parentId, anchorRow) {
+  if (!getToken()) {
+    openAuth();
+    return;
   }
-  const accessForm = box.querySelector('#video-access-form');
-  if (accessForm) {
-    accessForm.addEventListener('submit', (ev) => {
-      const id = box.dataset.videoId;
-      if (id) submitVideoAccessGrant(ev, id);
+  if (!parentId || !anchorRow) return;
+  let form = anchorRow.querySelector('.comment-reply-form');
+  if (form) {
+    form.querySelector('textarea')?.focus();
+    return;
+  }
+  form = document.createElement('form');
+  form.className = 'comment-reply-form';
+  form.innerHTML = `
+    <textarea rows="2" maxlength="5000" placeholder="Добавить ответ…" required></textarea>
+    <div class="comment-reply-actions">
+      <button type="button" class="btn-text comment-reply-cancel">Отмена</button>
+      <button type="submit" class="btn-primary">Ответить</button>
+    </div>`;
+  form.dataset.parentId = parentId;
+  form.querySelector('.comment-reply-cancel').addEventListener('click', () => form.remove());
+  const content = anchorRow.querySelector('.comment-content');
+  if (content) content.appendChild(form);
+  form.querySelector('textarea')?.focus();
+}
+
+async function submitReply(ev, videoId) {
+  ev.preventDefault();
+  const form = ev.target;
+  const parentId = form.dataset.parentId;
+  const textarea = form.querySelector('textarea');
+  const body = textarea?.value.trim();
+  if (!parentId || !body) return;
+  try {
+    await api(`/videos/${videoId}/comments`, {
+      method: 'POST',
+      body: JSON.stringify({ body, parentId }),
     });
+    form.remove();
+    await loadComments(videoId);
+  } catch (e) {
+    alert(e.message);
   }
 }
 
@@ -2098,15 +2915,12 @@ async function revokeVideoAccess(videoId, targetUserId) {
 }
 
 function wireWatchEngagement(box, detail) {
-  box.dataset.videoId = detail.id;
-  updateReportButtonVisibility(detail);
   updateCommentFormVisibility();
   updateVideoAccessSectionVisibility(detail);
-  ensureWatchEngagementDelegation(box);
 }
 
 async function mountWatchEngagement(detail) {
-  const section = document.querySelector('#watch-layout section');
+  const section = document.querySelector('#watch-primary-body');
   if (!section || detail.status !== 'READY') {
     return;
   }
@@ -2121,18 +2935,6 @@ async function mountWatchEngagement(detail) {
     box.className = 'watch-engagement';
     box.dataset.videoId = detail.id;
     box.innerHTML = `
-      <div class="like-row">
-        <button type="button" id="like-btn" class="btn-secondary like-btn">♡ Лайк</button>
-        <span id="like-count" class="muted"></span>
-        <button type="button" id="report-btn" class="btn-text report-btn">Пожаловаться</button>
-        <span id="playlist-add-wrap" class="playlist-add-wrap" hidden>
-          <select id="playlist-add-select" class="playlist-add-select" aria-label="Плейлист" hidden>
-            <option value="">Выберите плейлист</option>
-          </select>
-          <button type="button" id="playlist-add-btn" class="btn-text" hidden>В плейлист</button>
-          <span id="playlist-add-hint" class="playlist-add-hint muted" hidden></span>
-        </span>
-      </div>
       <section id="video-access-section" class="video-access-section" hidden aria-label="Доступ к приватному видео">
         <h2 class="video-access-title">Кому доступно</h2>
         <p class="muted video-access-hint">Приватное видео видят только вы и пользователи из списка.</p>
@@ -2144,34 +2946,39 @@ async function mountWatchEngagement(detail) {
         <ul id="video-access-list" class="video-access-list"></ul>
       </section>
       <section class="comments-section" aria-label="Комментарии">
-        <h2 class="comments-title">Комментарии</h2>
-        <ul id="comments-list" class="comments-list"></ul>
-        <form id="comment-form" class="comment-form" hidden>
-          <textarea id="comment-body" rows="3" maxlength="5000" placeholder="Написать комментарий…" required></textarea>
-          <button type="submit" class="btn-primary">Отправить</button>
+        <div class="comments-header">
+          <h2 class="comments-title" id="comments-count-label">Комментарии<span id="comments-count-num" class="comments-count-num" hidden></span></h2>
+          <label class="comments-sort">
+            <span class="muted">Упорядочить</span>
+            <select id="comment-sort-select" aria-label="Сортировка комментариев">
+              <option value="top">Популярные</option>
+              <option value="newest">Сначала новые</option>
+            </select>
+          </label>
+        </div>
+        <form id="comment-form" class="comment-form comment-form--watch" hidden>
+          <textarea id="comment-body" rows="1" maxlength="5000" placeholder="Введите комментарий" required></textarea>
+          <button type="submit" class="btn-primary">Комментировать</button>
         </form>
         <p id="comment-guest" class="muted" hidden>Войдите, чтобы комментировать</p>
+        <ul id="comments-list" class="comments-list"></ul>
       </section>`;
     section.appendChild(box);
   }
+  const sortSelect = document.getElementById('comment-sort-select');
+  if (sortSelect) sortSelect.value = watchCommentSort;
   wireWatchEngagement(box, detail);
-  await refreshLikeState(detail.id);
   await refreshPlaylistAddUi(detail);
   await refreshVideoAccessList(detail.id);
   await loadComments(detail.id);
 }
 
 async function refreshLikeState(videoId) {
-  const countEl = document.getElementById('like-count');
-  const btn = document.getElementById('like-btn');
-  if (!countEl || !btn) return;
   try {
     const state = await api(`/videos/${videoId}/like`);
-    countEl.textContent = formatLikes(state.likeCount);
-    btn.classList.toggle('like-btn--active', state.liked);
-    btn.textContent = state.liked ? '♥ Лайкнуто' : '♡ Лайк';
+    applyVideoReactionUi(state);
   } catch {
-    countEl.textContent = '';
+    applyVideoReactionUi({ liked: false, disliked: false, likeCount: 0 });
   }
 }
 
@@ -2182,64 +2989,37 @@ async function toggleLike(videoId) {
   }
   try {
     const state = await api(`/videos/${videoId}/like`, { method: 'PUT' });
-    const btn = document.getElementById('like-btn');
-    const countEl = document.getElementById('like-count');
-    if (btn) {
-      btn.classList.toggle('like-btn--active', state.liked);
-      btn.textContent = state.liked ? '♥ Лайкнуто' : '♡ Лайк';
-    }
-    if (countEl) countEl.textContent = formatLikes(state.likeCount);
-    patchWatchMetaFromLike(state.likeCount);
+    applyVideoReactionUi(state);
   } catch (e) {
     alert(e.message);
   }
 }
 
-function patchWatchMetaFromLike(likeCount) {
-  const metaEl = document.getElementById('watch-meta');
-  if (!metaEl) return;
-  const parts = metaEl.textContent.split(' · ');
-  const viewsIdx = parts.findIndex((p) => p.includes('просмотр'));
-  if (viewsIdx >= 0) {
-    const next = parts[viewsIdx + 1];
-    if (next && next.includes('лайк')) {
-      parts[viewsIdx + 1] = formatLikes(likeCount);
-    } else {
-      parts.splice(viewsIdx + 1, 0, formatLikes(likeCount));
-    }
-    metaEl.textContent = parts.join(' · ');
-  }
+function patchWatchMetaFromLike() {
+  /* лайки отображаются только в панели реакций */
 }
 
 async function loadComments(videoId) {
   const list = document.getElementById('comments-list');
   if (!list) return;
+  expandedCommentReplies.clear();
   try {
-    const page = await api(`/videos/${videoId}/comments?page=0&size=50`);
+    const [page, countResp] = await Promise.all([
+      api(`/videos/${videoId}/comments?page=0&size=50&sort=${watchCommentSort}`),
+      api(`/videos/${videoId}/comments/count`),
+    ]);
+    const total = countResp?.total ?? page.totalElements ?? 0;
+    updateCommentsCountLabel(total);
     if (!page.items || page.items.length === 0) {
-      list.innerHTML = '<li class="muted">Пока нет комментариев</li>';
+      list.innerHTML = '<li class="muted comment-empty">Пока нет комментариев</li>';
       return;
     }
     list.replaceChildren();
     for (const c of page.items) {
-      const li = document.createElement('li');
-      li.className = 'comment-item';
-      const head = document.createElement('div');
-      head.className = 'comment-head';
-      head.textContent = `${c.authorName} · ${formatDate(c.createdAt)}`;
-      if (canModerate()) {
-        const hideBtn = document.createElement('button');
-        hideBtn.type = 'button';
-        hideBtn.className = 'btn-text comment-hide-btn';
-        hideBtn.textContent = 'Скрыть';
-        hideBtn.addEventListener('click', () => hideComment(c.id, videoId));
-        head.append(' ', hideBtn);
-      }
-      const body = document.createElement('p');
-      body.className = 'comment-body';
-      body.textContent = c.body;
-      li.append(head, body);
-      list.appendChild(li);
+      const row = buildCommentRow(c, videoId);
+      const toggle = row.querySelector('.comment-replies-toggle');
+      if (toggle && c.replyCount) toggle.dataset.replyCount = String(c.replyCount);
+      list.appendChild(row);
     }
   } catch (e) {
     list.innerHTML = `<li class="form-error">${escapeHtml(e.message)}</li>`;
@@ -2269,24 +3049,68 @@ function viewRecordedStorageKey(videoId) {
   return `${VIEW_RECORDED_PREFIX}${scope}:${videoId}`;
 }
 
-function attachViewOnPlay(videoEl, videoId) {
-  videoEl.addEventListener(
-    'play',
-    async () => {
-      if (sessionStorage.getItem(viewRecordedStorageKey(videoId))) {
-        return;
-      }
-      try {
-        await api(`/videos/${videoId}/views`, { method: 'POST' });
-        sessionStorage.setItem(viewRecordedStorageKey(videoId), '1');
-        const detail = await api(`/videos/${videoId}`);
-        patchWatchMeta(detail);
-      } catch {
-        /* не блокируем воспроизведение */
-      }
-    },
-    { once: true }
-  );
+const VIEW_COUNT_THRESHOLD = 0.8;
+
+function hasReachedViewThreshold(videoEl) {
+  const duration = videoEl.duration;
+  if (!Number.isFinite(duration) || duration <= 0) {
+    return false;
+  }
+  const ratio = videoEl.currentTime / duration;
+  if (!Number.isFinite(ratio)) {
+    return false;
+  }
+  return ratio >= VIEW_COUNT_THRESHOLD;
+}
+
+function attachViewOnProgress(videoEl, videoId) {
+  const storageKey = viewRecordedStorageKey(videoId);
+  let durationReady = false;
+
+  const teardown = () => {
+    videoEl.removeEventListener('timeupdate', onProgress);
+    videoEl.removeEventListener('ended', onProgress);
+    videoEl.removeEventListener('seeked', onProgress);
+    videoEl.removeEventListener('loadedmetadata', onMetadata);
+  };
+
+  const maybeRecordView = async () => {
+    if (!durationReady || sessionStorage.getItem(storageKey)) {
+      return;
+    }
+    if (!hasReachedViewThreshold(videoEl)) {
+      return;
+    }
+    try {
+      await api(`/videos/${videoId}/views`, { method: 'POST' });
+      sessionStorage.setItem(storageKey, '1');
+      teardown();
+      const detail = await api(`/videos/${videoId}`);
+      patchWatchMeta(detail);
+    } catch {
+      /* не блокируем воспроизведение */
+    }
+  };
+
+  const onProgress = () => {
+    void maybeRecordView();
+  };
+
+  const onMetadata = () => {
+    durationReady = Number.isFinite(videoEl.duration) && videoEl.duration > 0;
+    if (durationReady) {
+      void maybeRecordView();
+    }
+  };
+
+  videoEl.addEventListener('loadedmetadata', onMetadata);
+  videoEl.addEventListener('durationchange', onMetadata);
+  if (videoEl.readyState >= 1) {
+    onMetadata();
+  }
+  videoEl.addEventListener('timeupdate', onProgress);
+  videoEl.addEventListener('ended', onProgress);
+  videoEl.addEventListener('seeked', onProgress);
 }
 
 function renderPlayerArea(detail, playbackUrl, errorMessage) {
@@ -2299,7 +3123,7 @@ function renderPlayerArea(detail, playbackUrl, errorMessage) {
     video.playsInline = true;
     video.preload = 'metadata';
     video.src = playbackUrl;
-    attachViewOnPlay(video, detail.id);
+    attachViewOnProgress(video, detail.id);
     wrap.appendChild(video);
   } else if (detail.status === 'READY' && errorMessage) {
     const p = document.createElement('p');
@@ -2334,15 +3158,6 @@ function renderPlayerArea(detail, playbackUrl, errorMessage) {
 }
 
 async function paintWatchPage(detail, options = { fullRender: true }) {
-  const meta = [
-    detail.channelTitle,
-    formatViews(detail.viewCount),
-    formatLikes(detail.likeCount),
-    formatDate(detail.publishedAt),
-  ]
-    .filter(Boolean)
-    .join(' · ');
-
   let playbackUrl = watchPageState.playbackUrl;
   let playbackError = null;
 
@@ -2374,6 +3189,9 @@ async function paintWatchPage(detail, options = { fullRender: true }) {
     }
     patchWatchMeta(detail);
     patchWatchStatusBanner(detail);
+    await syncWatchOwnerUi(detail);
+    await refreshWatchChannelStats(detail);
+    await refreshLikeState(detail.id);
     await mountWatchEngagement(detail);
     return;
   }
@@ -2381,61 +3199,115 @@ async function paintWatchPage(detail, options = { fullRender: true }) {
   if (!options.fullRender && existingLayout && !becameReady) {
     patchWatchMeta(detail);
     patchWatchStatusBanner(detail);
+    await syncWatchOwnerUi(detail);
+    await refreshWatchChannelStats(detail);
     if (detail.status === 'READY') {
       await mountWatchEngagement(detail);
     }
     return;
   }
 
-  const thumb = detail.thumbnailUrl
-    ? `<img src="${escapeHtml(detail.thumbnailUrl)}" alt="" style="width:100%;border-radius:8px">`
-    : '';
+  expandedCommentReplies.clear();
+  watchCommentSort = 'top';
+  watchSidebarFilter = 'all';
+  ensureWatchPageDelegation();
 
   const playerNode = renderPlayerArea(detail, playbackUrl, playbackError);
   appEl.replaceChildren();
+  teardownFeedLayout();
+
   const layout = document.createElement('div');
   layout.className = 'watch-layout';
   layout.id = 'watch-layout';
+  layout.dataset.videoId = detail.id;
+  layout.dataset.channelSlug = detail.channelSlug || '';
+  layout.dataset.owner = detail.owner ? '1' : '0';
+
+  const channelHref = detail.channelSlug
+    ? `#/channel/${escapeHtml(detail.channelSlug)}`
+    : null;
+  const channelInitialChar = channelInitial(detail.channelTitle || 'C');
 
   const section = document.createElement('section');
-  const playerHost = document.createElement('div');
-  playerHost.id = 'watch-player-host';
-  playerHost.appendChild(playerNode);
+  section.className = 'watch-primary';
 
-  const title = document.createElement('h1');
-  title.className = 'watch-title';
-  title.textContent = detail.title;
+  section.innerHTML = `
+    <div id="watch-player-host"></div>
+    <div class="watch-primary__body" id="watch-primary-body">
+      <h1 class="watch-title">${escapeHtml(detail.title)}</h1>
+      <div class="watch-actions-bar">
+        <div class="watch-channel-row">
+          ${
+            channelHref
+              ? `<a class="watch-channel-avatar" href="${channelHref}" aria-hidden="true">${escapeHtml(channelInitialChar)}</a>`
+              : `<span class="watch-channel-avatar" aria-hidden="true">${escapeHtml(channelInitialChar)}</span>`
+          }
+          <div class="watch-channel-text">
+            ${
+              channelHref
+                ? `<a class="watch-channel-name" href="${channelHref}">${escapeHtml(detail.channelTitle || '')}</a>`
+                : `<span class="watch-channel-name">${escapeHtml(detail.channelTitle || '')}</span>`
+            }
+            <p class="watch-channel-subs muted" id="watch-channel-subs"></p>
+          </div>
+          <button type="button" id="watch-subscribe-btn" class="btn-watch-subscribe" hidden>Подписаться</button>
+        </div>
+        <div class="watch-engagement-bar">
+          <div class="watch-reactions-pill" role="group" aria-label="Оценка видео">
+            <button type="button" id="like-btn" class="btn-icon watch-reaction" aria-label="Нравится">${ICON_THUMB_UP}</button>
+            <span id="like-count" class="watch-like-count"></span>
+            <span class="watch-reactions-divider" aria-hidden="true"></span>
+            <button type="button" id="dislike-btn" class="btn-icon watch-reaction" aria-label="Не нравится">${ICON_THUMB_DOWN}</button>
+          </div>
+          <div id="watch-more-wrap" class="watch-more-wrap">
+            <button type="button" id="watch-more-btn" class="watch-more-btn watch-flag-btn" aria-label="Пожаловаться" aria-haspopup="menu">${ICON_FLAG}</button>
+            <div id="watch-more-menu" class="watch-more-menu" hidden role="menu">
+              <button type="button" id="watch-menu-report" role="menuitem" hidden>Пожаловаться</button>
+              <span id="playlist-add-wrap" class="playlist-add-wrap watch-more-playlist" hidden>
+                <select id="playlist-add-select" class="playlist-add-select" aria-label="Плейлист" hidden>
+                  <option value="">Выберите плейлист</option>
+                </select>
+                <button type="button" id="playlist-add-btn" class="watch-more-menu-item" role="menuitem" hidden>В плейлист</button>
+                <span id="playlist-add-hint" class="playlist-add-hint muted" hidden></span>
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p class="status-banner" id="watch-status-banner" hidden></p>
+      <div class="watch-info-panel">
+        <p class="watch-info-stats" id="watch-info-stats"></p>
+        <p class="watch-desc" id="watch-desc" data-bound="1"></p>
+      </div>
+    </div>`;
 
-  const metaEl = document.createElement('p');
-  metaEl.className = 'card-meta';
-  metaEl.id = 'watch-meta';
-  metaEl.textContent = meta;
+  section.querySelector('#watch-player-host').appendChild(playerNode);
 
-  const banner = document.createElement('p');
-  banner.className = 'status-banner';
-  banner.id = 'watch-status-banner';
+  const banner = section.querySelector('#watch-status-banner');
   const statusText = watchStatusBannerText(detail);
   banner.hidden = detail.status === 'READY' || !statusText;
   banner.textContent = statusText;
 
-  const desc = document.createElement('p');
-  desc.className = 'watch-desc';
-  desc.textContent = detail.description || '';
-
-  section.append(playerHost, title, metaEl, banner, desc);
-
   const aside = document.createElement('aside');
+  aside.className = 'watch-sidebar';
+  const channelFilterLabel = detail.channelTitle ? `От: ${detail.channelTitle}` : 'С этого канала';
   aside.innerHTML = `
-    <h2 class="page-title" style="font-size:1rem">О канале</h2>
-    <p class="card-meta">${
-      detail.channelSlug
-        ? `<a href="#/channel/${escapeHtml(detail.channelSlug)}" class="channel-link">${escapeHtml(detail.channelTitle || '')}</a>`
-        : escapeHtml(detail.channelTitle || '')
-    }</p>
-    ${thumb}`;
+    <div class="watch-sidebar-filters" id="watch-sidebar-filters">
+      <button type="button" class="watch-filter-chip watch-filter-chip--active" data-sidebar-filter="all">Все видео</button>
+      <button type="button" class="watch-filter-chip" data-sidebar-filter="channel" ${detail.channelSlug ? '' : 'hidden'}>${escapeHtml(channelFilterLabel)}</button>
+    </div>
+    <div id="watch-related-list" class="watch-related-list" aria-label="Другие видео"></div>`;
 
   layout.append(section, aside);
   appEl.appendChild(layout);
+
+  patchWatchMeta(detail);
+  await syncWatchOwnerUi(detail);
+  await refreshWatchChannelStats(detail);
+  await refreshLikeState(detail.id);
+  wireWatchSidebarFilters(detail);
+  await loadWatchSidebar(detail, watchSidebarFilter);
+
   if (detail.status === 'READY') {
     recordWatchHistory(detail);
     await mountWatchEngagement(detail);
@@ -2820,28 +3692,84 @@ if (reportForm) {
   reportForm.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     reportError.hidden = true;
-    const videoId = reportTargetVideoId;
     const reason = reportReason.value.trim();
-    if (!videoId || !reason) {
+    if (!reportTarget.videoId || !reason) {
       reportError.textContent = 'Укажите причину жалобы';
       reportError.hidden = false;
       return;
     }
     reportSubmit.disabled = true;
     try {
-      await api(`/videos/${videoId}/reports`, {
-        method: 'POST',
-        body: JSON.stringify({ reason }),
-      });
+      if (reportTarget.kind === 'comment' && reportTarget.commentId) {
+        await api(`/videos/${reportTarget.videoId}/comments/${reportTarget.commentId}/reports`, {
+          method: 'POST',
+          body: JSON.stringify({ reason }),
+        });
+      } else {
+        await api(`/videos/${reportTarget.videoId}/reports`, {
+          method: 'POST',
+          body: JSON.stringify({ reason }),
+        });
+      }
       reportDialog.close();
-      reportTargetVideoId = null;
-      alert('Жалоба отправлена.');
+      reportTarget = { kind: 'video', videoId: null, commentId: null };
+      showToast('Жалоба отправлена на рассмотрение.', 'success');
     } catch (e) {
       reportError.textContent = e.message;
       reportError.hidden = false;
     } finally {
       reportSubmit.disabled = false;
     }
+  });
+}
+
+if (modPreviewClose) {
+  modPreviewClose.addEventListener('click', closeModPreviewDialog);
+}
+if (modPreviewDialog) {
+  modPreviewDialog.addEventListener('close', () => {
+    if (modPreviewVideo) {
+      modPreviewVideo.pause();
+      modPreviewVideo.removeAttribute('src');
+      modPreviewVideo.load();
+    }
+    modPreviewVideoId = null;
+  });
+}
+if (modPreviewApprove) {
+  modPreviewApprove.addEventListener('click', () => {
+    if (!modPreviewVideoId) return;
+    moderatePublication(modPreviewVideoId, 'APPROVE', { closePreview: true });
+  });
+}
+if (modPreviewReject) {
+  modPreviewReject.addEventListener('click', () => {
+    if (!modPreviewVideoId) return;
+    moderatePublication(modPreviewVideoId, 'REJECT', { closePreview: true });
+  });
+}
+
+if (modRejectCancel) {
+  modRejectCancel.addEventListener('click', () => finishModRejectPrompt(null));
+}
+if (modRejectDialog) {
+  modRejectDialog.addEventListener('cancel', (ev) => {
+    ev.preventDefault();
+    finishModRejectPrompt(null);
+  });
+}
+if (modRejectForm) {
+  modRejectForm.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const text = modRejectReason?.value.trim() || '';
+    if (!text) {
+      if (modRejectError) {
+        modRejectError.textContent = 'Укажите сообщение при отклонении.';
+        modRejectError.hidden = false;
+      }
+      return;
+    }
+    finishModRejectPrompt(text);
   });
 }
 

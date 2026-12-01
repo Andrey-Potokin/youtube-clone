@@ -10,6 +10,10 @@ public record CommentResponse(
         String authorName,
         UUID parentId,
         String body,
-        Instant createdAt
+        Instant createdAt,
+        long likeCount,
+        boolean liked,
+        boolean disliked,
+        long replyCount
 ) {
 }

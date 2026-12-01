@@ -138,6 +138,10 @@ UNIQUE `(subscriber_id, channel_id)`.
 
 PK: `(user_id, video_id)`. При INSERT/DELETE — обновление `videos.like_count` в сервисе.
 
+### video_dislikes
+
+PK `(user_id, video_id)` — дизлайк видео; при лайке дизлайк снимается и наоборот. Отдельного счётчика дизлайков нет.
+
 ### comments
 
 | Колонка | Тип | Описание |
@@ -148,8 +152,17 @@ PK: `(user_id, video_id)`. При INSERT/DELETE — обновление `videos
 | `parent_id` | `UUID` FK → `comments` NULL | тред |
 | `body` | `TEXT` NOT NULL | |
 | `is_hidden` | `BOOLEAN` NOT NULL DEFAULT false | модерация |
+| `like_count` | `BIGINT` NOT NULL DEFAULT 0 | лайки (для сортировки «популярные») |
 | `created_at` | `TIMESTAMPTZ` NOT NULL DEFAULT `now()` | |
 | `updated_at` | `TIMESTAMPTZ` NOT NULL DEFAULT `now()` | |
+
+### comment_reactions
+
+PK `(user_id, comment_id)`, поле `reaction` — `LIKE` или `DISLIKE` (взаимоисключающие). Дизлайки не увеличивают публичный счётчик.
+
+### comment_reports
+
+Жалобы на комментарии: `comment_id`, `video_id`, `reporter_id`, `reason`, статус `OPEN` / `RESOLVED` / `DISMISSED` (обработка модератором, действие `HIDE_COMMENT`).
 
 ### playlists / playlist_items
 

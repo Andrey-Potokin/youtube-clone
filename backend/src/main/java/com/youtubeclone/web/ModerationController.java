@@ -4,9 +4,13 @@ import com.youtubeclone.security.SecurityUtils;
 import com.youtubeclone.service.ModerationService;
 import com.youtubeclone.web.dto.HideCommentRequest;
 import com.youtubeclone.web.dto.ModerateVideoRequest;
+import com.youtubeclone.web.dto.ModerationCommentReportResponse;
 import com.youtubeclone.web.dto.ModerationReportResponse;
+import com.youtubeclone.web.dto.ModerationPendingVideoResponse;
 import com.youtubeclone.web.dto.ModerationVideoResponse;
+import com.youtubeclone.web.dto.PlaybackResponse;
 import com.youtubeclone.web.dto.PagedResponse;
+import com.youtubeclone.web.dto.ResolveCommentReportRequest;
 import com.youtubeclone.web.dto.ResolveReportRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -41,6 +45,18 @@ public class ModerationController {
         return moderationService.listPendingVideos(page, size);
     }
 
+    @GetMapping("/videos/{videoId}")
+    @PreAuthorize("hasAnyRole('MODERATOR', 'ADMIN')")
+    ModerationPendingVideoResponse getPendingVideo(@PathVariable UUID videoId) {
+        return moderationService.getPendingVideo(videoId);
+    }
+
+    @GetMapping("/videos/{videoId}/playback")
+    @PreAuthorize("hasAnyRole('MODERATOR', 'ADMIN')")
+    PlaybackResponse getPendingPlayback(@PathVariable UUID videoId) {
+        return moderationService.getPendingPlayback(videoId);
+    }
+
     @PatchMapping("/videos/{videoId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasAnyRole('MODERATOR', 'ADMIN')")
@@ -65,6 +81,24 @@ public class ModerationController {
     void resolveReport(@PathVariable UUID reportId, @Valid @RequestBody ResolveReportRequest request) {
         UUID moderatorId = SecurityUtils.requireCurrentUserId();
         moderationService.resolveReport(moderatorId, reportId, request);
+    }
+
+    @GetMapping("/comment-reports")
+    @PreAuthorize("hasAnyRole('MODERATOR', 'ADMIN')")
+    PagedResponse<ModerationCommentReportResponse> listCommentReports(
+            @RequestParam(defaultValue = "OPEN") String status,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size
+    ) {
+        return moderationService.listCommentReports(status, page, size);
+    }
+
+    @PatchMapping("/comment-reports/{reportId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasAnyRole('MODERATOR', 'ADMIN')")
+    void resolveCommentReport(@PathVariable UUID reportId, @Valid @RequestBody ResolveCommentReportRequest request) {
+        UUID moderatorId = SecurityUtils.requireCurrentUserId();
+        moderationService.resolveCommentReport(moderatorId, reportId, request);
     }
 
     @PatchMapping("/comments/{commentId}")

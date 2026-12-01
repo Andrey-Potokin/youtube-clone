@@ -205,14 +205,12 @@ sequenceDiagram
 3. HTML5 `<video>` использует **HTTP Range**; MinIO и nginx должны пробрасывать
    `Accept-Ranges`, `Content-Range`.
 
-Просмотры (MVP): `POST /api/v1/videos/{id}/views` после первого `play` в плеере (вкладка
-запоминает факт в `sessionStorage`; повторный вход на страницу без Play не считается).
-`GET .../playback` выдаёт только presigned URL, без инкремента.
+Просмотры (MVP): `POST /api/v1/videos/{id}/views` когда в плеере достигнуто **80%**
+длительности (`timeupdate`, `seeked`, `ended`); вкладка запоминает факт в `sessionStorage`
+(повтор за ту же сессию/видео не считается). `GET .../playback` — только presigned URL,
+без инкремента.
 
-**post-MVP:** засчитывать просмотр после просмотра **N%** длительности (например 30%),
-а не в момент `play`: на фронте слушать `timeupdate` / `ended`, на бэке — та же
-`POST /views` (идемпотентно) или таблица событий с агрегацией; учитывать очень
-короткие ролики (минимальная длительность или абсолютный порог секунд).
+**post-MVP:** серверная валидация порога, учёт очень коротких роликов, таблица событий.
 
 ### Обработка медиа (MVP)
 
@@ -261,6 +259,8 @@ flowchart TD
 ```
 
 - Пользователь: `POST /api/v1/videos/{id}/reports` с `reason`.
+- Очередь публикаций: `GET /api/v1/moderation/videos`, просмотр в модальном окне на `#/moderation` через
+  `GET …/videos/{id}` и `GET …/videos/{id}/playback` (без перехода на страницу watch и без учёта просмотров).
 - Модератор: `GET /api/v1/moderation/reports?status=OPEN`,
   `PATCH …/reports/{id}` — скрыть видео (`videos.status = HIDDEN`) или отклонить жалобу.
 - Скрытые видео исключаются из ленты и поиска; владелец видит их в кабинете канала.

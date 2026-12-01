@@ -7,6 +7,8 @@ import com.youtubeclone.service.VideoEngagementService;
 import com.youtubeclone.web.dto.CommentResponse;
 import com.youtubeclone.web.dto.CreateCommentRequest;
 import com.youtubeclone.web.dto.CreateReportRequest;
+import com.youtubeclone.web.dto.CommentReactionStateResponse;
+import com.youtubeclone.web.dto.CommentReportCreatedResponse;
 import com.youtubeclone.web.dto.LikeStateResponse;
 import com.youtubeclone.web.dto.PagedResponse;
 import com.youtubeclone.web.dto.ReportCreatedResponse;
@@ -23,6 +25,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -54,13 +57,34 @@ public class VideoEngagementController {
         return engagementService.toggleLike(userId, videoId);
     }
 
+    @PutMapping("/dislike")
+    LikeStateResponse toggleDislike(@PathVariable UUID videoId) {
+        UUID userId = SecurityUtils.requireCurrentUserId();
+        return engagementService.toggleDislike(userId, videoId);
+    }
+
+    @GetMapping("/comments/count")
+    Map<String, Long> commentCount(@PathVariable UUID videoId) {
+        long total = engagementService.countComments(videoId, SecurityUtils.currentUserId());
+        return Map.of("total", total);
+    }
+
     @GetMapping("/comments")
     PagedResponse<CommentResponse> listComments(
             @PathVariable UUID videoId,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "50") int size
+            @RequestParam(defaultValue = "50") int size,
+            @RequestParam(defaultValue = "top") String sort,
+            @RequestParam(required = false) UUID parentId
     ) {
-        return engagementService.listComments(videoId, page, size, SecurityUtils.currentUserId());
+        return engagementService.listComments(
+                videoId,
+                page,
+                size,
+                sort,
+                parentId,
+                SecurityUtils.currentUserId()
+        );
     }
 
     @PostMapping("/comments")
@@ -71,6 +95,35 @@ public class VideoEngagementController {
     ) {
         UUID userId = SecurityUtils.requireCurrentUserId();
         return engagementService.addComment(userId, videoId, request);
+    }
+
+    @PutMapping("/comments/{commentId}/like")
+    CommentReactionStateResponse toggleCommentLike(
+            @PathVariable UUID videoId,
+            @PathVariable UUID commentId
+    ) {
+        UUID userId = SecurityUtils.requireCurrentUserId();
+        return engagementService.toggleCommentLike(userId, videoId, commentId);
+    }
+
+    @PutMapping("/comments/{commentId}/dislike")
+    CommentReactionStateResponse toggleCommentDislike(
+            @PathVariable UUID videoId,
+            @PathVariable UUID commentId
+    ) {
+        UUID userId = SecurityUtils.requireCurrentUserId();
+        return engagementService.toggleCommentDislike(userId, videoId, commentId);
+    }
+
+    @PostMapping("/comments/{commentId}/reports")
+    @ResponseStatus(HttpStatus.CREATED)
+    CommentReportCreatedResponse reportComment(
+            @PathVariable UUID videoId,
+            @PathVariable UUID commentId,
+            @Valid @RequestBody CreateReportRequest request
+    ) {
+        UUID userId = SecurityUtils.requireCurrentUserId();
+        return engagementService.createCommentReport(userId, videoId, commentId, request);
     }
 
     @PostMapping("/reports")

@@ -16,6 +16,8 @@ public record VideoDetailResponse(
         long viewCount,
         long likeCount,
         Instant publishedAt,
-        boolean owner
+        boolean owner,
+        /** Сообщение модератора при отклонении — только для владельца и статуса REJECTED. */
+        String moderationNote
 ) {
 }

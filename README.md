@@ -59,9 +59,14 @@ docker-compose. Стек заменён с Python + FastAPI на Java по со�
 | `GET` | `/api/v1/videos` | публичная лента (`READY` + `PUBLIC`) |
 | `GET` | `/api/v1/videos/{id}` | по visibility / владельцу |
 | `GET` | `/api/v1/videos/{id}/playback` | presigned GET (без счётчика) |
-| `POST` | `/api/v1/videos/{id}/views` | +1 просмотр после `play` в плеере (MVP) |
-| `GET/PUT` | `/api/v1/videos/{id}/like` | состояние / переключить лайк (JWT для PUT) |
-| `GET/POST` | `/api/v1/videos/{id}/comments` | список / новый комментарий (JWT для POST) |
+| `POST` | `/api/v1/videos/{id}/views` | +1 просмотр, когда в плеере достигнуто 80% длительности (один раз за сессию вкладки) |
+| `GET/PUT` | `/api/v1/videos/{id}/like` | состояние (`liked`, `disliked`, `likeCount`) / лайк (JWT для PUT) |
+| `PUT` | `/api/v1/videos/{id}/dislike` | переключить дизлайк (JWT); счётчик дизлайков не отдаётся |
+| `GET/POST` | `/api/v1/videos/{id}/comments` | корневые комментарии (`sort=top\|newest`, `parentId` для ответов) / новый (JWT для POST) |
+| `GET` | `/api/v1/videos/{id}/comments/count` | всего комментариев (с ответами) |
+| `PUT` | `/api/v1/videos/{id}/comments/{commentId}/like` | лайк комментария (JWT) |
+| `PUT` | `/api/v1/videos/{id}/comments/{commentId}/dislike` | дизлайк комментария (JWT); счётчик только у лайков |
+| `POST` | `/api/v1/videos/{id}/comments/{commentId}/reports` | жалоба на комментарий (JWT) |
 | `GET` | `/api/v1/videos/search?q=` | полнотекстовый поиск (PostgreSQL FTS) |
 | `GET` | `/api/v1/channels/{slug}` | канал, подписчики, подписка (если JWT) |
 | `GET/PUT` | `/api/v1/channels/{slug}/subscription` | состояние / подписка (JWT для PUT) |
@@ -71,9 +76,13 @@ docker-compose. Стек заменён с Python + FastAPI на Java по со�
 | `POST` | `/api/v1/videos/{id}/block-channel` | не рекомендовать канал (JWT) |
 | `DELETE` | `/api/v1/channels/{slug}/recommendation-block` | снять блок рекомендаций канала (JWT) |
 | `GET` | `/api/v1/moderation/videos` | очередь публикаций `PENDING_MODERATION` (MODERATOR, ADMIN) |
+| `GET` | `/api/v1/moderation/videos/{id}` | карточка видео в очереди (описание, канал, превью) |
+| `GET` | `/api/v1/moderation/videos/{id}/playback` | presigned URL для просмотра в очереди модерации |
 | `PATCH` | `/api/v1/moderation/videos/{id}` | одобрить (`APPROVE`) или отклонить (`REJECT`) |
 | `GET` | `/api/v1/moderation/reports` | очередь жалоб (MODERATOR, ADMIN) |
 | `PATCH` | `/api/v1/moderation/reports/{id}` | скрыть видео или отклонить жалобу |
+| `GET` | `/api/v1/moderation/comment-reports` | очередь жалоб на комментарии |
+| `PATCH` | `/api/v1/moderation/comment-reports/{id}` | `HIDE_COMMENT` или `DISMISS` |
 | `PATCH` | `/api/v1/moderation/comments/{id}` | скрыть комментарий |
 | `GET/POST` | `/api/v1/channels/{slug}/playlists` | список / создать (владелец) |
 | `GET` | `/api/v1/playlists/{id}` | плейлист с видео |
