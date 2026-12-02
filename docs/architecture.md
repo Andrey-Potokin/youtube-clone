@@ -291,7 +291,7 @@ flowchart TD
 
 | Область | Мера |
 |---------|------|
-| Brute-force | Rate limit на `/auth/login` (in-memory Bucket4j на инстанс) |
+| Brute-force | Rate limit на `POST /api/v1/auth/login` (in-memory, до 20 попыток/мин на IP) |
 | Upload | Лимит размера, whitelist `video/mp4`, проверка magic bytes |
 | S3 keys | Только UUID-пути, без пользовательского ввода в ключ |
 | CORS | Явный список origin |

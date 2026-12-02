@@ -77,6 +77,8 @@ flowchart TB
 | `SPRING_DATASOURCE_URL` | JDBC для API/worker | `jdbc:postgresql://postgres:5432/${POSTGRES_DB}` |
 | `APP_PUBLIC_URL` | Базовый URL для CORS и presigned | `http://localhost` |
 | `SEED_DEMO_DATA` | Запуск seed после старта | `true` |
+| `APP_VIDEO_PRE_MODERATION_ENABLED` | После worker: `true` — очередь публикаций (`PENDING_MODERATION`), `false` — сразу `READY` | `false` |
+| `DEMO_USER_PASSWORD` | Пароль demo/mod/admin при seed | *генерируется deploy.sh* |
 
 `deploy.sh` при отсутствии `.env`:
 

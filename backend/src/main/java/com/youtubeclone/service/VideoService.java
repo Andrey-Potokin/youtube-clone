@@ -40,6 +40,7 @@ public class VideoService {
     private final VideoAccessService videoAccessService;
     private final long uploadPresignMinutes;
     private final long playbackPresignMinutes;
+    private final boolean videoPreModerationEnabled;
 
     public VideoService(
             VideoRepository videoRepository,
@@ -56,6 +57,7 @@ public class VideoService {
         this.videoAccessService = videoAccessService;
         this.uploadPresignMinutes = properties.minio().presignUploadMinutes();
         this.playbackPresignMinutes = properties.minio().presignPlaybackMinutes();
+        this.videoPreModerationEnabled = properties.moderation().videoPreModerationEnabled();
     }
 
     @Transactional
@@ -318,7 +320,11 @@ public class VideoService {
         if (thumbnailKey != null && !thumbnailKey.isBlank()) {
             video.setThumbnailKey(thumbnailKey);
         }
-        video.setStatus(STATUS_PENDING_MODERATION);
+        if (videoPreModerationEnabled) {
+            video.setStatus(STATUS_PENDING_MODERATION);
+        } else {
+            publishVideoReady(video);
+        }
         videoRepository.save(video);
     }
 
@@ -328,12 +334,16 @@ public class VideoService {
         if (!STATUS_PENDING_MODERATION.equals(video.getStatus())) {
             throw new ServiceException(HttpStatus.CONFLICT, "Видео не ожидает модерации");
         }
+        publishVideoReady(video);
+        videoRepository.save(video);
+    }
+
+    private static void publishVideoReady(VideoEntity video) {
         video.setStatus("READY");
         video.setModerationNote(null);
         if (video.getPublishedAt() == null) {
             video.setPublishedAt(Instant.now());
         }
-        videoRepository.save(video);
     }
 
     @Transactional

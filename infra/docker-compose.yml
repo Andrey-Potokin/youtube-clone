@@ -52,6 +52,7 @@ services:
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
       MINIO_BUCKET: ${MINIO_BUCKET}
       APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost}
+      APP_VIDEO_PRE_MODERATION_ENABLED: ${APP_VIDEO_PRE_MODERATION_ENABLED:-false}
     depends_on:
       postgres:
         condition: service_healthy
@@ -79,6 +80,7 @@ services:
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
       MINIO_BUCKET: ${MINIO_BUCKET}
       WORKER_POLL_INTERVAL_MS: ${WORKER_POLL_INTERVAL_MS:-3000}
+      APP_VIDEO_PRE_MODERATION_ENABLED: ${APP_VIDEO_PRE_MODERATION_ENABLED:-false}
     depends_on:
       api:
         condition: service_healthy

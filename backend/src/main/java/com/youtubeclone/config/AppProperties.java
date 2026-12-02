@@ -7,8 +7,12 @@ public record AppProperties(
         String publicUrl,
         Jwt jwt,
         Minio minio,
-        Worker worker
+        Worker worker,
+        Moderation moderation
 ) {
+
+    public record Moderation(boolean videoPreModerationEnabled) {
+    }
 
     public record Jwt(String secret, long accessTtlMinutes, long refreshTtlDays) {
     }

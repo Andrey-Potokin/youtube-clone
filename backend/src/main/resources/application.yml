@@ -42,6 +42,8 @@ app:
     presign-playback-minutes: ${MINIO_PRESIGN_PLAYBACK_MINUTES:15}
   worker:
     poll-interval-ms: ${WORKER_POLL_INTERVAL_MS:3000}
+  moderation:
+    video-pre-moderation-enabled: ${APP_VIDEO_PRE_MODERATION_ENABLED:false}
 
 springdoc:
   api-docs:
