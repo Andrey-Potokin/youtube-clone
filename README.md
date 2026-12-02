@@ -156,8 +156,10 @@ cd youtube-clone && ./infra/deploy.sh
 docker build -t youtube-clone-api ./backend
 ```
 
-Интеграционные тесты (JUnit + встроенный PostgreSQL через Zonky, **Docker не нужен**):
+Интеграционные тесты (JUnit + встроенный PostgreSQL через Zonky, **Docker не нужен**, JDK 21):
 
 ```bash
 cd backend && ./mvnw -q verify
 ```
+
+Сквозной сценарий (регистрация → загрузка → лента → просмотр → лайк → комментарий) покрывается `CriticalScenarioIntegrationTest` и `CriticalScenarioPreModerationIntegrationTest`; worker в тестах не запускается — готовность видео имитируется через `VideoService.markReadyFromWorker`.

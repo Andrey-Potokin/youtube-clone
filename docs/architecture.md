@@ -12,7 +12,7 @@
 ## Цели и ограничения
 
 | Требование | Решение |
-|------------|---------|
+| ------------ | --------- |
 | Критический сценарий: регистрация → загрузка → просмотр → лайк/комментарий | REST API + MinIO + очередь `media_jobs` |
 | Деплой одной командой на Ubuntu | `infra/deploy.sh` + `docker compose` |
 | Роли USER / MODERATOR / ADMIN | Spring Security + `user_roles` |
@@ -37,7 +37,7 @@ flowchart LR
 ```
 
 | Критерий | Оценка |
-|----------|--------|
+| ---------- | -------- |
 | Масштабируемость | Низкая: FFmpeg и HTTP API делят один JVM и пул потоков |
 | Сложность развёртывания | Минимальная (3 сервиса) |
 | Безопасность | Один периметр; риск DoS при одновременных загрузках и генерации превью |
@@ -72,7 +72,7 @@ flowchart TB
 Один Maven-проект, логическое разбиение по пакетам:
 
 | Пакет | Ответственность |
-|-------|-----------------|
+| ------- | ----------------- |
 | `web` | Контроллеры, DTO, валидация |
 | `domain` | Сущности, доменные правила |
 | `service` | Бизнес-логика, транзакции |
@@ -92,7 +92,7 @@ flowchart TB
 `SELECT … FOR UPDATE SKIP LOCKED` для конкурентных воркеров.
 
 | Критерий | Оценка |
-|----------|--------|
+| ---------- | -------- |
 | Масштабируемость | Средняя: реплики API и worker; БД — основное узкое место |
 | Сложность развёртывания | Умеренная (4–5 контейнеров, одна команда) |
 | Безопасность | API без FFmpeg; учётные данные MinIO только у API/worker |
@@ -113,7 +113,7 @@ API выдаёт короткоживущие presigned URL; nginx прокси�
 для единого origin и корректной работы Range. Worker — как в варианте B.
 
 | Критерий | Оценка |
-|----------|--------|
+| ---------- | -------- |
 | Масштабируемость | Средняя+: раздача файлов не нагружает JVM |
 | Сложность развёртывания | Выше (конфиг nginx, CORS, заголовки Range) |
 | Безопасность | Доступ к объектам по подписи или через контролируемый прокси |
@@ -215,7 +215,7 @@ sequenceDiagram
 ### Обработка медиа (MVP)
 
 | Этап | Действие |
-|------|----------|
+| ------ | ---------- |
 | Вход | `media_jobs.status = PENDING` |
 | Claim | Worker: `FOR UPDATE SKIP LOCKED`, `status = PROCESSING` |
 | FFmpeg | Кадр с `duration_sec/4` или 1 с: `-ss … -vframes 1` → JPEG |
@@ -278,7 +278,7 @@ flowchart TD
 Основные группы эндпоинтов (черновик):
 
 | Группа | Примеры |
-|--------|---------|
+| -------- | --------- |
 | Auth | `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout` |
 | Videos | CRUD метаданных, upload, playback, лента, поиск |
 | Channels | профиль канала, видео канала, подписка |
@@ -290,7 +290,7 @@ flowchart TD
 ### Безопасность и производительность
 
 | Область | Мера |
-|---------|------|
+| --------- | ------ |
 | Brute-force | Rate limit на `POST /api/v1/auth/login` (in-memory, до 20 попыток/мин на IP) |
 | Upload | Лимит размера, whitelist `video/mp4`, проверка magic bytes |
 | S3 keys | Только UUID-пути, без пользовательского ввода в ключ |
@@ -305,13 +305,15 @@ flowchart TD
 ### Стратегия автотестов
 
 | Уровень | Инструменты | Что покрываем |
-|---------|-------------|---------------|
-| Web-слой | MockMvc + `@WebMvcTest` | Каждый публичный эндпоинт, коды ответов, валидация |
-| Сервисы | `@SpringBootTest` + моки storage | ACL, visibility, модерация |
-| Интеграция | Testcontainers: PostgreSQL + MinIO | Upload complete → job → READY; playback ACL |
-| Регрессия критического сценария | Один сквозной IT или API-тест | register → upload → view → like → comment |
+| --------- | ------------- | --------------- |
+| Web-слой | MockMvc + `@WebMvcTest` | Точечные контроллеры, коды ответов, валидация |
+| Интеграция | Zonky embedded PostgreSQL, Flyway, MockMvc, `@MockBean` `ObjectStorageService` | Реальная БД без Docker; MinIO — заглушки presign/head |
+| Регрессия критического сценария | `CriticalScenarioIntegrationTest` (+ `CriticalScenarioPreModerationIntegrationTest` при `video-pre-moderation-enabled=true`) | register → upload → complete → `markReadyFromWorker` (без worker/FFmpeg) → лента → playback → like → comment; опционально премодерация, FTS, жалоба |
+| Прочие IT | Те же базовые средства + `PostgresIntegrationTest` | Auth, ACL, admin, engagement по отдельности |
 
-Сборка: `mvn verify` в CI-образе или на хосте перед `docker compose build`.
+Worker и FFmpeg в тестах **не** поднимаются: после `upload/complete` готовность имитируется вызовом `VideoService.markReadyFromWorker(...)`.
+
+Сборка: `cd backend && ./mvnw verify` (JDK 21, Docker для тестов не нужен).
 
 ## Эволюция системы
 

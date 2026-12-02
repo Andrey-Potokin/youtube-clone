@@ -20,3 +20,5 @@ app:
     presign-playback-minutes: 15
   worker:
     poll-interval-ms: 3000
+  moderation:
+    video-pre-moderation-enabled: false

@@ -97,7 +97,7 @@ class VideoEngagementControllerIntegrationTest extends PostgresIntegrationTest {
         mockMvc.perform(get("/api/v1/videos")
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalElements").value(0));
+                .andExpect(jsonPath("$.items[?(@.id == '" + readyVideoId + "')]").isEmpty());
 
         mockMvc.perform(delete("/api/v1/videos/" + readyVideoId + "/not-interested")
                         .header("Authorization", "Bearer " + token))
@@ -106,7 +106,7 @@ class VideoEngagementControllerIntegrationTest extends PostgresIntegrationTest {
         mockMvc.perform(get("/api/v1/videos")
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalElements").value(1));
+                .andExpect(jsonPath("$.items[?(@.id == '" + readyVideoId + "')]").isNotEmpty());
     }
 
     @Test
