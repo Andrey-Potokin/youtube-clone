@@ -9,7 +9,7 @@
 ## Требования к хосту
 
 | Компонент | Минимум |
-|-----------|---------|
+| --------- | ------- |
 | ОС | Ubuntu 22.04 / 24.04 LTS (чистая VM или VPS) |
 | CPU | 2 vCPU |
 | RAM | 4 GB (FFmpeg в worker) |
@@ -45,7 +45,7 @@ flowchart TB
 ```
 
 | Сервис | Образ / сборка | Порт (хост) | Назначение |
-|--------|----------------|-------------|------------|
+| -------- | ---------------- | ------------- | ------------ |
 | `postgres` | `postgres:16-alpine` | не публикуется | Метаданные |
 | `minio` | `pgsty/minio` (тег в `MINIO_IMAGE`) | не публикуется (9000 внутри) | Видео и превью |
 | `api` | `build: backend/` | не публикуется (8080) | REST API |
@@ -60,7 +60,7 @@ flowchart TB
 Файл `.env` в корне репозитория (не коммитится). Шаблон — [.env.example](../.env.example).
 
 | Переменная | Описание | Пример |
-|------------|----------|--------|
+| ------------ | ---------- | -------- |
 | `POSTGRES_DB` | Имя БД | `youtube` |
 | `POSTGRES_USER` | Пользователь PostgreSQL | `youtube` |
 | `POSTGRES_PASSWORD` | Пароль PostgreSQL | *генерируется deploy.sh* |
@@ -86,25 +86,6 @@ flowchart TB
 2. Подставляет случайные значения для `POSTGRES_PASSWORD`, `JWT_SECRET`,
    `MINIO_ROOT_PASSWORD` (например `openssl rand -hex 32`).
 
-## Команда запуска
-
-```bash
-git clone <repository-url> youtube-clone
-cd youtube-clone
-./infra/deploy.sh
-```
-
-Альтернатива с предварительной загрузкой скрипта (когда репозиторий опубликован):
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/<org>/<repo>/main/infra/deploy.sh | bash
-```
-
-Для сдачи тестового используется ZIP; шаги — в [README.md](../README.md) (раздел «Сдача тестового»).
-
-Сайт: `http://<ip-хоста>/`  
-Swagger: `http://<ip-хоста>/swagger-ui.html`
-
 ## Поведение `deploy.sh` (спецификация)
 
 Скрипт `infra/deploy.sh` должен выполнять:
@@ -112,9 +93,11 @@ Swagger: `http://<ip-хоста>/swagger-ui.html`
 1. **Preflight:** `docker --version`, `docker compose version`, свободное место на диске.
 2. **Env:** создание/дополнение `.env` из `.env.example` с генерацией секретов.
 3. **Build & up:**
+
    ```bash
    docker compose -f infra/docker-compose.yml --env-file .env up -d --build
    ```
+
 4. **Health wait:** цикл до 120 с — HTTP `GET http://127.0.0.1/actuator/health`
    через nginx или прямой к `api:8080` из служебного `docker compose exec`.
 5. **MinIO bucket:** при старте API создаётся бакет `MINIO_BUCKET` (S3 API), если его ещё нет.
@@ -226,7 +209,7 @@ volumes:
 ## Отказоустойчивость на одном хосте
 
 | Мера | Реализация |
-|------|------------|
+| ------ | ------------ |
 | Перезапуск | `restart: unless-stopped` для всех сервисов |
 | Порядок старта | `depends_on` + `condition: service_healthy` |
 | Данные | named volumes `postgres_data`, `minio_data` |
@@ -270,7 +253,7 @@ cd backend && ./mvnw -q verify
 seed создаёт:
 
 | Сущность | Значение |
-|----------|----------|
+| ---------- | ---------- |
 | Пользователи | `demo@example.com` (USER), `mod@example.com` (MODERATOR), `admin@example.com` (ADMIN) — общий пароль из `DEMO_USER_PASSWORD` в `.env` |
 | Канал | привязан к demo |
 | Видео | 2 записи `READY` (фиксированные UUID) + sample `.mp4` и JPEG-превью из `classpath:seed/` в MinIO |
@@ -280,7 +263,7 @@ seed создаёт:
 ## Troubleshooting
 
 | Симптом | Действие |
-|---------|----------|
+| --------- | ---------- |
 | `[deploy] API не перешёл в состояние UP`, но `docker compose ps` — api healthy | На macOS часто нет `wget`; раньше из‑за этого не выполнялся seed. Обновите `infra/deploy.sh` (health через `curl`) и перезапустите `./infra/deploy.sh` или вручную seed (см. ниже) |
 | API unhealthy | `docker compose logs api`, проверить JDBC и Flyway. На **чистом** MinIO при первом старте мог ронять API вызов PutBucketCors (501) — обновите код и пересоберите `api`; при частичном деплое: `docker compose -f infra/docker-compose.yml --env-file .env up -d` |
 | Не качается MinIO-образ | Официальный `minio/minio` на Hub недоступен; по умолчанию `pgsty/minio` (см. `.env.example`). Не используйте `elestio/minio` (CVE-2025-62506) |
@@ -294,7 +277,8 @@ seed создаёт:
 
 ## Чеклист перед сдачей тестового
 
-- [ ] `.env` не попадает в ZIP и не в git
-- [ ] В архиве есть `.env.example`, исходники и `infra/deploy.sh`
+- [ ] `.env` не коммитится (только локально, шаблон — `.env.example`)
+- [ ] В репозитории на GitHub есть `.env.example`, исходники и `infra/deploy.sh`
+- [ ] Проверяющему передана ссылка на репозиторий (и доступ, если репозиторий приватный)
 - [ ] `cd backend && ./mvnw verify` прошёл
 - [ ] На чистой Ubuntu (или локально) `./infra/deploy.sh` поднимает стек и demo-ролики на главной

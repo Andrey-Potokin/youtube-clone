@@ -140,7 +140,7 @@ docker-compose. Стек заменён с Python + FastAPI на Java по со�
 
 ## Команда запуска (Ubuntu)
 
-На чистой Ubuntu (Docker и Compose v2): распаковать архив или клонировать репозиторий, затем:
+На чистой Ubuntu (Docker и Compose v2): клонировать репозиторий с GitHub, затем:
 
 ```bash
 cd youtube-clone && ./infra/deploy.sh
