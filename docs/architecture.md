@@ -326,11 +326,10 @@ Worker и FFmpeg в тестах **не** поднимаются: после `up
 ## Структура репозитория (целевая)
 
 ```
-backend/          # Spring Boot (API + worker)
+backend/          # Spring Boot (API + worker), пакет storage/ — клиент MinIO
 frontend/         # Статика
-infra/            # docker-compose.yml, deploy.sh, nginx.conf
+infra/            # docker-compose.yml, deploy.sh, nginx.conf, контейнер MinIO
 docs/             # architecture.md, db_schema.md, deployment.md
-storage/          # Описание бакетов MinIO (документация)
 ```
 
 Детали развёртывания сервисов и портов — в [deployment.md](deployment.md).

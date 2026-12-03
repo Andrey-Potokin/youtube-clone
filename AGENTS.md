@@ -11,10 +11,9 @@
 
 ## Архитектура
 
-- backend/ — Spring Boot, слои: controller → service → repository
+- backend/ — Spring Boot, слои: controller → service → repository; S3/MinIO — пакет `com.youtubeclone.storage`
 - frontend/ — статика, отдаётся Spring'ом или nginx
-- storage/ — MinIO для видео и превью
-- infra/ — docker-compose.yml, deploy.sh
+- infra/ — docker-compose.yml, deploy.sh, сервис MinIO для видео и превью
 - docs/ — архитектура, схема БД, принятые решения
 
 ## Правила работы
